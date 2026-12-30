@@ -2,6 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import type { Commit, Edge, Repo } from "./api";
 import { Avatar } from "./Avatar";
+import { conflictSummary } from "./conflictText";
 import { showMenu } from "./contextMenu";
 import { watchForDrag, type Dragged } from "./DragLayer";
 import { Icon } from "./Icon";
@@ -188,12 +189,20 @@ export function CommitGraph({
         </button>
       </div>
       <button
-        className="working-row"
+        className={status.conflicted.length > 0 ? "working-row warning" : "working-row"}
         aria-pressed={selected === null}
         onClick={() => onSelect(null)}
       >
-        Working changes
-        <span>{changeCount === 0 ? "Clean" : `${changeCount} changed`}</span>
+        {status.conflicted.length > 0 ? (
+          <>
+            <Icon name="warning" /> {conflictSummary(repo)}
+          </>
+        ) : (
+          <>
+            Working changes
+            <span>{changeCount === 0 ? "Clean" : `${changeCount} changed`}</span>
+          </>
+        )}
       </button>
       <div
         className="graph-scroll"

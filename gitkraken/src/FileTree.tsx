@@ -24,18 +24,24 @@ type Props = {
   files: FileChange[];
   openedPath: string | undefined;
   onOpen: (file: FileChange) => void;
+  onMenu?: (file: FileChange) => void;
 };
 
 type FolderProps = Omit<Props, "files"> & { folder: Folder };
 
-function FolderContents({ folder, openedPath, onOpen }: FolderProps) {
+function FolderContents({ folder, openedPath, onOpen, onMenu }: FolderProps) {
   return (
     <ul className="files">
       {[...folder.folders].map(([name, child]) => (
         <li key={name} className="folder">
           <details open>
             <summary>{name}</summary>
-            <FolderContents folder={child} openedPath={openedPath} onOpen={onOpen} />
+            <FolderContents
+              folder={child}
+              openedPath={openedPath}
+              onOpen={onOpen}
+              onMenu={onMenu}
+            />
           </details>
         </li>
       ))}
@@ -46,6 +52,7 @@ function FolderContents({ folder, openedPath, onOpen }: FolderProps) {
             name={file.path.split("/").at(-1)!}
             isOpened={file.path === openedPath}
             onOpen={onOpen}
+            onMenu={onMenu}
           />
         </li>
       ))}
@@ -53,6 +60,6 @@ function FolderContents({ folder, openedPath, onOpen }: FolderProps) {
   );
 }
 
-export function FileTree({ files, openedPath, onOpen }: Props) {
-  return <FolderContents folder={buildTree(files)} openedPath={openedPath} onOpen={onOpen} />;
+export function FileTree({ files, ...props }: Props) {
+  return <FolderContents folder={buildTree(files)} {...props} />;
 }

@@ -16,10 +16,13 @@ import { CommitGraph, type Column } from "./CommitGraph";
 import { checkOut, commitMenu } from "./commitMenu";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
 import { ConflictEditor } from "./ConflictEditor";
+import { ConflictPanel } from "./ConflictPanel";
+import { conflictSummary } from "./conflictText";
 import { showMenu } from "./contextMenu";
 import { DragLayer, type Dragged } from "./DragLayer";
 import { dropMenu } from "./dropMenu";
 import { FileView } from "./FileView";
+import { Icon } from "./Icon";
 import { labelsOf, refName, type Label } from "./labels";
 import { NewBranchDialog } from "./NewBranchDialog";
 import { RebaseEditor } from "./RebaseEditor";
@@ -86,6 +89,7 @@ export function RepoView({
   const [branchStart, setBranchStart] = useState<{ hash: string | null } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [stopped, setStopped] = useState<string | null>(null);
   const [rebaseRange, setRebaseRange] = useState<RebaseRange | null>(null);
   const [tagging, setTagging] = useState<{ hash: string; annotated: boolean } | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -149,8 +153,10 @@ export function RepoView({
   const run: RunAction = async (label, action, undoKind) => {
     if (!latestRepo.current) return false;
     const before = positionOf(latestRepo.current);
+    const { operation, status } = latestRepo.current;
     setBusy(label);
     setError(null);
+    setStopped(null);
     let succeeded = true;
     try {
       await action();
@@ -160,9 +166,15 @@ export function RepoView({
     }
     const loaded = await load(options);
     if (loaded) recordUndo(label, undoKind, before, loaded);
-    // The steps to finish or abort a stopped action are in the working changes panel.
-    if (!succeeded && loaded && (loaded.operation || loaded.status.conflicted.length > 0)) {
-      select(null);
+    if (!succeeded && loaded) {
+      const hasNewConflicts =
+        status.conflicted.length === 0 && loaded.status.conflicted.length > 0;
+      if (hasNewConflicts) {
+        setError(null);
+        setStopped(conflictSummary(loaded));
+      }
+      // The steps to finish or abort a stopped action are in the working changes panel.
+      if (hasNewConflicts || (!operation && loaded.operation)) select(null);
     }
     setBusy(null);
     return succeeded;
@@ -224,6 +236,12 @@ export function RepoView({
     setSelected(hash);
     setOpenedFile(null);
     setRebaseRange(null);
+  };
+
+  const openNextConflict = () => {
+    const left = latestRepo.current?.status.conflicted ?? [];
+    const next = left.find((file) => file.path > opened!.file.path) ?? left[0];
+    openFile(next ? { source: { kind: "conflicted" }, file: next } : null);
   };
 
   const openFile = (file: OpenedFile | null) => {
@@ -348,6 +366,7 @@ export function RepoView({
     ]);
   };
 
+  const needsResolving = repo.operation !== null || repo.status.conflicted.length > 0;
   const knownRefs = new Set(labels.map(refName));
   const solo = options.solo.filter((name) => knownRefs.has(name));
   const selectedStash = repo.stashes.find((stash) => stash.hash === selected);
@@ -378,7 +397,27 @@ export function RepoView({
           </button>
         </div>
       )}
-      <main className={sidebarOpen ? "workspace" : "workspace collapsed"}>
+      {stopped && (
+        <div className="toast" role="alert">
+          <Icon name="warning" size={20} />
+          <p>
+            <strong>Conflicts to resolve</strong>
+            {stopped}. Open each file on the right to choose what to keep.
+          </p>
+          <button className="plain" aria-label="Dismiss" onClick={() => setStopped(null)}>
+            ×
+          </button>
+        </div>
+      )}
+      {selected && repo.status.conflicted.length > 0 && (
+        <div className="solo-bar">
+          {conflictSummary(repo)}
+          <button onClick={() => select(null)}>View conflicts</button>
+        </div>
+      )}
+      <main
+        className={`workspace${sidebarOpen ? "" : " collapsed"}${opened?.source.kind === "conflicted" ? " resolving" : ""}`}
+      >
         <Sidebar
           repo={repo}
           selected={selected}
@@ -405,10 +444,11 @@ export function RepoView({
           ) : opened?.source.kind === "conflicted" ? (
             <ConflictEditor
               key={opened.file.path}
-              repoPath={repo.path}
+              repo={repo}
               path={opened.file.path}
               busy={busy !== null}
               run={run}
+              onResolved={openNextConflict}
               onClose={() => setOpenedFile(null)}
             />
           ) : opened ? (
@@ -461,6 +501,17 @@ export function RepoView({
             openedFile={opened}
             onOpenFile={openFile}
             onSelect={select}
+          />
+        ) : needsResolving ? (
+          <ConflictPanel
+            repo={repo}
+            busy={busy !== null}
+            openedFile={opened}
+            run={run}
+            onOpenFile={openFile}
+            onConfirm={setConfirmation}
+            message={message}
+            onMessage={setMessage}
           />
         ) : (
           <WorkingPanel

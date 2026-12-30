@@ -330,11 +330,16 @@ fn rebase_refuses_merges_and_impossible_plans() {
 fn stopped_rebase_can_continue_skip_or_abort() {
     let sandbox = diverge("a.txt", BASE, CURRENT, INCOMING);
     let head = sandbox.load().head;
+    let onto = git(&sandbox.root, &["rev-parse", "topic"])
+        .trim()
+        .to_string();
     rebase::onto(&sandbox.root, "topic").unwrap_err();
     assert_eq!(
         sandbox.load().operation,
         Some(Operation::Rebase {
-            branch: "main".to_string()
+            branch: "main".to_string(),
+            onto,
+            commit: head.clone()
         })
     );
     operation::abort(&sandbox.root).unwrap();

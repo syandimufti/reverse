@@ -109,8 +109,8 @@ pub fn undo(repo: PathBuf, step: UndoStep) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-pub fn mark_resolved(repo: PathBuf, path: String) -> Result<(), String> {
-    conflict::mark_resolved(&repo, &path)
+pub fn mark_resolved(repo: PathBuf, paths: Vec<String>) -> Result<(), String> {
+    conflict::mark_resolved(&repo, &paths)
 }
 
 #[tauri::command(async)]

@@ -21,9 +21,9 @@ export type Worktree = { path: string; branch: string | null; isMissing: boolean
 export type FileChange = { path: string; originalPath: string | null; status: string };
 
 export type Operation =
-  | { kind: "merge"; message: string }
-  | { kind: "rebase"; branch: string }
-  | { kind: "cherryPick" | "revert" };
+  | { kind: "merge"; message: string; commit: string }
+  | { kind: "rebase"; branch: string; onto: string; commit: string | null }
+  | { kind: "cherryPick" | "revert"; commit: string };
 
 export type LoadOptions = { limit: number; solo: string[]; pinned: string | null };
 
@@ -194,8 +194,8 @@ export const skipOperation = (repo: string) => invoke<void>("skip_operation", { 
 export const abortOperation = (repo: string) => invoke<void>("abort_operation", { repo });
 export const undo = (repo: string, step: UndoStep) => invoke<void>("undo", { repo, step });
 export const redo = (repo: string, step: UndoStep) => invoke<void>("redo", { repo, step });
-export const markResolved = (repo: string, path: string) =>
-  invoke<void>("mark_resolved", { repo, path });
+export const markResolved = (repo: string, paths: string[]) =>
+  invoke<void>("mark_resolved", { repo, paths });
 export const saveStash = (repo: string, message: string, includeUntracked: boolean) =>
   invoke<void>("save_stash", { repo, message, includeUntracked });
 export const applyStash = (repo: string, hash: string) =>

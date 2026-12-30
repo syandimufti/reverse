@@ -64,10 +64,22 @@ pub struct LoadOptions {
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum Operation {
-    Merge { message: String },
-    Rebase { branch: String },
-    CherryPick,
-    Revert,
+    Merge {
+        message: String,
+        commit: String,
+    },
+    Rebase {
+        branch: String,
+        onto: String,
+        /// Absent when the rebase did not stop at a commit.
+        commit: Option<String>,
+    },
+    CherryPick {
+        commit: String,
+    },
+    Revert {
+        commit: String,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -301,32 +313,39 @@ pub fn load_stashes(repo: &Path) -> Result<Vec<Stash>, String> {
     Ok(stashes)
 }
 
+fn resolve(repo: &Path, name: &str) -> Option<String> {
+    let hash = git::run(repo, &["rev-parse", "--verify", "--quiet", name]).ok()?;
+    Some(hash.trim().to_string())
+}
+
 pub fn load_operation(repo: &Path) -> Result<Option<Operation>, String> {
     for state in ["rebase-merge", "rebase-apply"] {
         let folder = git::run(repo, &["rev-parse", "--git-path", state])?;
-        let head_name = repo.join(folder.trim_end()).join("head-name");
-        if let Ok(name) = std::fs::read_to_string(head_name) {
+        let folder = repo.join(folder.trim_end());
+        if let Ok(name) = std::fs::read_to_string(folder.join("head-name")) {
+            let onto = std::fs::read_to_string(folder.join("onto")).map_err(|e| e.to_string())?;
             return Ok(Some(Operation::Rebase {
                 branch: name.trim().trim_start_matches("refs/heads/").to_string(),
+                onto: onto.trim().to_string(),
+                commit: resolve(repo, "REBASE_HEAD"),
             }));
         }
     }
-    for (name, operation) in [
-        ("CHERRY_PICK_HEAD", Operation::CherryPick),
-        ("REVERT_HEAD", Operation::Revert),
-    ] {
-        if git::run(repo, &["rev-parse", "--verify", "--quiet", name]).is_ok() {
-            return Ok(Some(operation));
-        }
+    if let Some(commit) = resolve(repo, "CHERRY_PICK_HEAD") {
+        return Ok(Some(Operation::CherryPick { commit }));
     }
-    if git::run(repo, &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).is_err() {
+    if let Some(commit) = resolve(repo, "REVERT_HEAD") {
+        return Ok(Some(Operation::Revert { commit }));
+    }
+    let Some(commit) = resolve(repo, "MERGE_HEAD") else {
         return Ok(None);
-    }
+    };
     let file = git::run(repo, &["rev-parse", "--git-path", "MERGE_MSG"])?;
     let message = std::fs::read_to_string(repo.join(file.trim_end())).map_err(|e| e.to_string())?;
     let lines: Vec<&str> = message.lines().filter(|l| !l.starts_with('#')).collect();
     Ok(Some(Operation::Merge {
         message: lines.join("\n").trim().to_string(),
+        commit,
     }))
 }
 
@@ -335,9 +354,7 @@ pub fn position(repo: &Path) -> Position {
         branch: git::run(repo, &["symbolic-ref", "--quiet", "HEAD"])
             .ok()
             .map(|name| name.trim().trim_start_matches("refs/heads/").to_string()),
-        head: git::run(repo, &["rev-parse", "--verify", "--quiet", "HEAD"])
-            .ok()
-            .map(|hash| hash.trim().to_string()),
+        head: resolve(repo, "HEAD"),
     }
 }
 

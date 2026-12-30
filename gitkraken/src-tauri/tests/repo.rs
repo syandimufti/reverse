@@ -147,6 +147,7 @@ fn conflicted_merge_is_reported_and_can_be_aborted_or_finished() {
     sandbox.commit("a.txt", "base\n");
     repo::create_branch(&sandbox.root, "topic", None).unwrap();
     sandbox.commit("a.txt", "topic\n");
+    let topic = sandbox.load().head.unwrap();
     repo::switch_branch(&sandbox.root, "main").unwrap();
     sandbox.commit("a.txt", "main\n");
 
@@ -157,7 +158,8 @@ fn conflicted_merge_is_reported_and_can_be_aborted_or_finished() {
     assert_eq!(
         loaded.operation,
         Some(Operation::Merge {
-            message: "Merge branch 'topic'".to_string()
+            message: "Merge branch 'topic'".to_string(),
+            commit: topic
         })
     );
 

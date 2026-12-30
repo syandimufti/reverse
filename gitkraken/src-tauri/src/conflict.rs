@@ -197,19 +197,30 @@ pub fn save(
     repo::stage(repo, &[path.to_string()])
 }
 
-/// Stages a file that was fixed in another editor.
-pub fn mark_resolved(repo: &Path, path: &str) -> Result<(), String> {
-    let has_markers = read_text(repo, path).is_some_and(|content| {
+fn has_markers(repo: &Path, path: &str) -> bool {
+    read_text(repo, path).is_some_and(|content| {
         content
             .split_inclusive('\n')
             .any(|line| marker(line, "<<<<<<<").is_some() || marker(line, ">>>>>>>").is_some())
-    });
-    if has_markers {
+    })
+}
+
+/// Stages the files that were fixed in another editor, and names the ones that were not.
+pub fn mark_resolved(repo: &Path, paths: &[String]) -> Result<(), String> {
+    let (unfinished, fixed): (Vec<String>, Vec<String>) = paths
+        .iter()
+        .cloned()
+        .partition(|path| has_markers(repo, path));
+    if !fixed.is_empty() {
+        repo::stage(repo, &fixed)?;
+    }
+    if !unfinished.is_empty() {
         return Err(format!(
-            "{path} still contains conflict markers. Open it to resolve them first."
+            "These files still contain conflict markers. Open them to resolve them first:\n{}",
+            unfinished.join("\n")
         ));
     }
-    repo::stage(repo, &[path.to_string()])
+    Ok(())
 }
 
 pub fn take_side(repo: &Path, path: &str, side: Side) -> Result<(), String> {

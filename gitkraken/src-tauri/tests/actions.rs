@@ -64,7 +64,11 @@ fn cherry_pick_and_revert_handle_merges_and_conflicts() {
     let before = head(&sandbox);
 
     actions::cherry_pick(root, &topic).unwrap_err();
-    assert_eq!(sandbox.load().operation, Some(Operation::CherryPick));
+    let commit = topic.clone();
+    assert_eq!(
+        sandbox.load().operation,
+        Some(Operation::CherryPick { commit })
+    );
     operation::abort(root).unwrap();
     assert_eq!(head(&sandbox), before);
 
@@ -77,7 +81,10 @@ fn cherry_pick_and_revert_handle_merges_and_conflicts() {
     actions::revert(root, "HEAD").unwrap();
     assert_eq!(read(&sandbox, "a.txt"), "main\n");
     actions::revert(root, &topic).unwrap_err();
-    assert_eq!(sandbox.load().operation, Some(Operation::Revert));
+    assert!(matches!(
+        sandbox.load().operation,
+        Some(Operation::Revert { .. })
+    ));
     operation::skip(root).unwrap();
     assert!(sandbox.load().operation.is_none());
 

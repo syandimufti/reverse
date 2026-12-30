@@ -19,6 +19,7 @@ const PATHS = {
   up: "M4 9.5 8 5.5l4 4",
   left: "M9.5 4 5.5 8l4 4",
   right: "M6.5 4l4 4-4 4",
+  warning: "M8 2 1.5 13.5h13zM8 6.5v3.5M8 12h.01",
   check: "M3 8.5 6.5 12 13 4.5",
 };
 

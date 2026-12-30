@@ -91,10 +91,14 @@ fn conflicting_pop_keeps_the_stash_and_needs_real_resolution() {
     assert_eq!(loaded.status.conflicted[0].path, "a.txt");
     assert!(loaded.operation.is_none());
 
-    let error = conflict::mark_resolved(&sandbox.root, "a.txt").unwrap_err();
-    assert!(error.contains("conflict markers"), "{error}");
-    assert_eq!(sandbox.load().status.conflicted.len(), 1);
+    sandbox.write("new.txt", "fixed\n");
+    let paths = ["a.txt".to_string(), "new.txt".to_string()];
+    let error = conflict::mark_resolved(&sandbox.root, &paths).unwrap_err();
+    assert!(error.ends_with("a.txt"), "{error}");
+    let status = sandbox.load().status;
+    assert_eq!(status.conflicted.len(), 1);
+    assert_eq!(status.staged[0].path, "new.txt");
     sandbox.write("a.txt", "both\n=======\n");
-    conflict::mark_resolved(&sandbox.root, "a.txt").unwrap();
+    conflict::mark_resolved(&sandbox.root, &["a.txt".to_string()]).unwrap();
     assert!(sandbox.load().status.conflicted.is_empty());
 }

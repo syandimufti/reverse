@@ -7,8 +7,8 @@ fn run(repo: &Path, option: &str) -> Result<(), String> {
     let command = match repo::load_operation(repo)? {
         Some(Operation::Merge { .. }) => "merge",
         Some(Operation::Rebase { .. }) => "rebase",
-        Some(Operation::CherryPick) => "cherry-pick",
-        Some(Operation::Revert) => "revert",
+        Some(Operation::CherryPick { .. }) => "cherry-pick",
+        Some(Operation::Revert { .. }) => "revert",
         None => return Err("There is nothing in progress.".to_string()),
     };
     git::run(repo, &[command, option])?;
