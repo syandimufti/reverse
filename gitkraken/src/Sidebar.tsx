@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Repo, Worktree } from "./api";
-import { branchDragProps, type BranchDrop } from "./dragBranch";
+import { watchForDrag, type Dragged } from "./DragLayer";
 import { Icon, type IconName } from "./Icon";
 import type { Label } from "./labels";
 
@@ -31,7 +31,8 @@ type Props = {
   onOpen: (open: boolean) => void;
   onSelect: (hash: string) => void;
   onCheckOut: (label: Label) => void;
-  onDropBranch: (drop: BranchDrop) => void;
+  onDrag: (dragged: Dragged) => void;
+  onDrop: (target: Label) => void;
   onMenu: (hash: string, labels: Label[]) => void;
   onOpenWorktree: (path: string) => void;
   onWorktreeMenu: (worktree: Worktree) => void;
@@ -45,7 +46,8 @@ export function Sidebar({
   onOpen,
   onSelect,
   onCheckOut,
-  onDropBranch,
+  onDrag,
+  onDrop,
   onMenu,
   onOpenWorktree,
   onWorktreeMenu,
@@ -97,8 +99,11 @@ export function Sidebar({
   const branchRow = (label: Label, extra?: ReactNode) => (
     <li
       key={label.local ?? label.remote}
-      className={label.current ? "current" : undefined}
-      {...branchDragProps(label.local ?? label.remote!, onDropBranch)}
+      className={label.current ? "drop-zone current" : "drop-zone"}
+      onPointerDown={(event) =>
+        watchForDrag(event, (x, y) => onDrag({ kind: "branch", label, x, y }))
+      }
+      onPointerUp={() => onDrop(label)}
       onContextMenu={(event) => {
         event.preventDefault();
         onMenu(label.hash, [label]);

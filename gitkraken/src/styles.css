@@ -214,7 +214,8 @@ button[aria-pressed="true"] { border-color: #3f6fc4; background: #24375c; }
 .diff-body .hunk td { padding-block: 4px; color: var(--muted); background: var(--surface); }
 
 .welcome { margin: 0 auto; width: min(760px, 90vw); display: flex; flex-direction: column; gap: 14px; padding-top: 36px; }
-.welcome header { display: flex; align-items: center; justify-content: space-between; }
+.welcome header { display: flex; align-items: center; gap: 10px; }
+.welcome header button { margin-left: auto; }
 .welcome h1 { font-size: 22px; font-weight: 500; }
 .welcome h2 { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); margin: 14px 0 6px; }
 .welcome h2 span { color: #7ea6ff; }
@@ -233,7 +234,12 @@ dialog h2 { font-size: 15px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 .commit-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dragging, .dragging * { cursor: grabbing !important; user-select: none; }
+.dragging .drop-zone { outline: 1px solid #a98434; outline-offset: -1px; }
+.dragging .drop-zone.over { outline: 2px solid var(--amber); outline-offset: -2px; }
+.dragging .commit-row:not([aria-selected="true"]) > .subject { opacity: 0.4; }
+.drag-layer { position: fixed; top: 10px; left: 12px; z-index: 10; display: flex; align-items: center; gap: 5px; max-width: 340px; padding: 2px 8px; font-size: 12px; background: #1f4fa3; border-radius: 3px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.5); pointer-events: none; }
+.drag-layer b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drop-options { display: grid; gap: 8px; }
 .drop-options h2 { overflow-wrap: anywhere; }
 .drop-options button { white-space: normal; overflow-wrap: anywhere; padding: 7px; }

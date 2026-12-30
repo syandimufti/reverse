@@ -245,6 +245,11 @@ pub fn delete_remote_branch(repo: PathBuf, name: String) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+pub fn push_to(repo: PathBuf, branch: String, remote_branch: String) -> Result<(), String> {
+    actions::push_to(&repo, &branch, &remote_branch)
+}
+
+#[tauri::command(async)]
 pub fn create_tag(
     repo: PathBuf,
     name: String,

@@ -1,12 +1,12 @@
 mod support;
 
-use gitgraph_lib::conflict::{self, Section, Side};
-use gitgraph_lib::diff::LineKind;
-use gitgraph_lib::operation;
-use gitgraph_lib::patch::{self, LineRef};
-use gitgraph_lib::rebase::{self, Action, RebaseRange, RebaseStep};
-use gitgraph_lib::repo::{self, DiffOptions, DiffSource, Operation};
-use gitgraph_lib::undo::{self, UndoKind, UndoStep};
+use cosmo_lib::conflict::{self, Section, Side};
+use cosmo_lib::diff::LineKind;
+use cosmo_lib::operation;
+use cosmo_lib::patch::{self, LineRef};
+use cosmo_lib::rebase::{self, Action, RebaseRange, RebaseStep};
+use cosmo_lib::repo::{self, DiffOptions, DiffSource, Operation};
+use cosmo_lib::undo::{self, UndoKind, UndoStep};
 use support::{Sandbox, git};
 
 fn read(sandbox: &Sandbox, name: &str) -> String {

@@ -1,4 +1,4 @@
-# gitgraph
+# Cosmo
 
 A desktop Git client built with Tauri: a Rust backend that runs your installed `git`, and a React interface.
 
@@ -38,5 +38,5 @@ The tests create temporary repositories and never touch your own.
 - `src-tauri/src/web.rs` builds GitHub and Bitbucket page addresses.
 - `src-tauri/src/undo.rs` reverses the last action and repeats it.
 - `src/App.tsx` manages the tabs, and `src/RepoView.tsx` is one open repository.
-- `src/commitMenu.ts` defines the right-click menu.
+- `src/commitMenu.ts` defines the right-click menu, and `src/dropMenu.ts` the menu after a drag.
 - `src/api.ts` mirrors the Rust types, so change both together.

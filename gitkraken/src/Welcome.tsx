@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as api from "./api";
 import { Icon } from "./Icon";
+import logo from "./logo.png";
 
 const HOME = /^\/(Users|home)\/[^/]+/;
 
@@ -72,7 +73,8 @@ export function Welcome({ recent, folder, busy, onChoose, onChooseFolder, onOpen
   return (
     <div className="welcome">
       <header>
-        <h1>Repositories</h1>
+        <img src={logo} alt="" width="44" height="44" />
+        <h1>Cosmo</h1>
         <button className="primary" disabled={busy} onClick={onChoose}>
           Open…
         </button>

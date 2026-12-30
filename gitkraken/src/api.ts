@@ -164,6 +164,8 @@ export const merge = (repo: string, name: string) => invoke<void>("merge", { rep
 export const fetchAll = (repo: string) => invoke<void>("fetch", { repo });
 export const pull = (repo: string, mode: PullMode) => invoke<void>("pull", { repo, mode });
 export const push = (repo: string) => invoke<void>("push", { repo });
+export const pushTo = (repo: string, branch: string, remoteBranch: string) =>
+  invoke<void>("push_to", { repo, branch, remoteBranch });
 export const loadConflict = (repo: string, path: string) =>
   invoke<ConflictedFile>("load_conflict", { repo, path });
 export const saveConflict = (

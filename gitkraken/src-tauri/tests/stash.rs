@@ -1,7 +1,7 @@
 mod support;
 
-use gitgraph_lib::repo::{self, DiffOptions, DiffSource};
-use gitgraph_lib::{conflict, stash};
+use cosmo_lib::repo::{self, DiffOptions, DiffSource};
+use cosmo_lib::{conflict, stash};
 use support::Sandbox;
 
 fn dirty_sandbox() -> Sandbox {

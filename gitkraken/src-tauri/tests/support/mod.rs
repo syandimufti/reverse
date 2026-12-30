@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use gitgraph_lib::repo::{self, LoadOptions};
+use cosmo_lib::repo::{self, LoadOptions};
 use tempfile::TempDir;
 
 pub struct Sandbox {

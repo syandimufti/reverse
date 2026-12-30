@@ -1,9 +1,9 @@
 mod support;
 
-use gitgraph_lib::diff::LineKind;
-use gitgraph_lib::operation;
-use gitgraph_lib::repo::{self, DiffOptions, DiffSource, Operation, PullMode};
-use gitgraph_lib::web;
+use cosmo_lib::diff::LineKind;
+use cosmo_lib::operation;
+use cosmo_lib::repo::{self, DiffOptions, DiffSource, Operation, PullMode};
+use cosmo_lib::web;
 use support::{Sandbox, configure, git};
 
 #[test]

@@ -1,12 +1,12 @@
 mod support;
 
-use gitgraph_lib::actions::{self, ResetMode};
-use gitgraph_lib::conflict::{self, Side};
-use gitgraph_lib::rebase::{self, Action, RebaseRange, RebaseStep};
-use gitgraph_lib::repo::{self, DiffOptions, DiffSource, Operation};
-use gitgraph_lib::undo::{self, UndoKind, UndoStep};
-use gitgraph_lib::worktree::{self, WorktreeSource};
-use gitgraph_lib::{files, operation, patch, web};
+use cosmo_lib::actions::{self, ResetMode};
+use cosmo_lib::conflict::{self, Side};
+use cosmo_lib::rebase::{self, Action, RebaseRange, RebaseStep};
+use cosmo_lib::repo::{self, DiffOptions, DiffSource, Operation};
+use cosmo_lib::undo::{self, UndoKind, UndoStep};
+use cosmo_lib::worktree::{self, WorktreeSource};
+use cosmo_lib::{files, operation, patch, web};
 use support::{Sandbox, git};
 
 fn read(sandbox: &Sandbox, name: &str) -> String {
@@ -389,4 +389,21 @@ fn links_point_to_the_remote_site() {
         web::commit_url(root, "origin", "abc").unwrap(),
         "https://github.com/team/app/commit/abc"
     );
+}
+
+#[test]
+fn pushing_to_another_branch_never_overwrites_it() {
+    let remote = tempfile::tempdir().unwrap();
+    git(remote.path(), &["init", "-q", "--bare", "-b", "main"]);
+    let sandbox = diverged();
+    let root = &sandbox.root;
+    let address = remote.path().to_str().unwrap();
+    git(root, &["remote", "add", "origin", address]);
+    git(root, &["push", "-q", "origin", "main~2:refs/heads/main"]);
+
+    actions::push_to(root, "main", "origin/main").unwrap();
+    let pushed = git(remote.path(), &["rev-parse", "main"]);
+    assert_eq!(pushed, head(&sandbox));
+    actions::push_to(root, "topic", "origin/main").unwrap_err();
+    assert_eq!(git(remote.path(), &["rev-parse", "main"]), pushed);
 }

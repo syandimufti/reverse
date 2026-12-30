@@ -70,6 +70,15 @@ pub fn delete_remote_branch(repo: &Path, name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Pushes a local branch to a remote branch that may have another name. It never forces.
+pub fn push_to(repo: &Path, branch: &str, remote_branch: &str) -> Result<(), String> {
+    let (remote, target) = repo::split_remote_branch(repo, remote_branch)?;
+    git::reject_option(&remote)?;
+    let refspec = format!("refs/heads/{branch}:refs/heads/{target}");
+    git::run(repo, &["push", &remote, &refspec])?;
+    Ok(())
+}
+
 pub fn create_tag(
     repo: &Path,
     name: &str,

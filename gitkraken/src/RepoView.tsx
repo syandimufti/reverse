@@ -17,8 +17,8 @@ import { checkOut, commitMenu } from "./commitMenu";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
 import { ConflictEditor } from "./ConflictEditor";
 import { showMenu } from "./contextMenu";
-import type { BranchDrop } from "./dragBranch";
-import { DropDialog } from "./DropDialog";
+import { DragLayer, type Dragged } from "./DragLayer";
+import { dropMenu } from "./dropMenu";
 import { FileView } from "./FileView";
 import { labelsOf, refName, type Label } from "./labels";
 import { NewBranchDialog } from "./NewBranchDialog";
@@ -89,7 +89,7 @@ export function RepoView({
   const [rebaseRange, setRebaseRange] = useState<RebaseRange | null>(null);
   const [tagging, setTagging] = useState<{ hash: string; annotated: boolean } | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [branchDrop, setBranchDrop] = useState<BranchDrop | null>(null);
+  const [dragged, setDragged] = useState<Dragged | null>(null);
   const [message, setMessage] = useState("");
   const [stashing, setStashing] = useState(false);
   const [undoable, setUndoable] = useState<Undoable[]>([]);
@@ -184,8 +184,10 @@ export function RepoView({
     if (redone) setUndoable([...undoable, step]);
   };
 
-  const push = async () => {
-    if (await run("Pushing", () => api.push(path))) {
+  const endDrag = useCallback(() => setDragged(null), []);
+
+  const push = async (action: () => Promise<void>) => {
+    if (await run("Pushing", action)) {
       setUndoable([]);
       setRedoable([]);
     }
@@ -297,10 +299,7 @@ export function RepoView({
         confirm: setConfirmation,
         newBranch: (start) => setBranchStart({ hash: start }),
         newTag: (target, annotated) => setTagging({ hash: target, annotated }),
-        rebase: (range) => {
-          setOpenedFile(null);
-          setRebaseRange(range);
-        },
+        rebase: startRebase,
         open: onOpen,
         solo,
         onSolo: (next) => changeOptions({ solo: next }),
@@ -308,6 +307,22 @@ export function RepoView({
         onPin: (pinned) => changeOptions({ pinned }),
       }),
     );
+  };
+
+  const startRebase = (range: RebaseRange) => {
+    setOpenedFile(null);
+    setRebaseRange(range);
+  };
+
+  const dropOn = (target: Label) => {
+    if (!dragged) return;
+    const items = dropMenu(repo, dragged, target, {
+      run,
+      confirm: setConfirmation,
+      rebase: startRebase,
+      push: (branch, remoteBranch) => push(() => api.pushTo(path, branch, remoteBranch)),
+    });
+    if (items.length > 0) void showMenu(items);
   };
 
   const openWorktreeMenu = (worktree: Worktree) => {
@@ -348,7 +363,7 @@ export function RepoView({
         recent={recent}
         onUndo={undo}
         onRedo={redo}
-        onPush={push}
+        onPush={() => push(() => api.push(path))}
         onChoose={onChoose}
         onOpen={onOpen}
         onNewBranch={() => setBranchStart({ hash: null })}
@@ -372,7 +387,8 @@ export function RepoView({
           onOpen={onSidebar}
           onSelect={select}
           onCheckOut={(label) => !busy && checkOut(repo, label, run)}
-          onDropBranch={setBranchDrop}
+          onDrag={(item) => !busy && setDragged(item)}
+          onDrop={dropOn}
           onMenu={openMenu}
           onOpenWorktree={onOpen}
           onWorktreeMenu={openWorktreeMenu}
@@ -419,7 +435,8 @@ export function RepoView({
               onColumns={onColumns}
               onSelect={select}
               onLoadMore={() => changeOptions({ limit: options.limit + PAGE_SIZE })}
-              onDropBranch={setBranchDrop}
+              onDrag={(item) => !busy && setDragged(item)}
+          onDrop={dropOn}
               onMenu={openMenu}
               onCheckOut={(label) => !busy && checkOut(repo, label, run)}
             />
@@ -460,9 +477,7 @@ export function RepoView({
       {stashing && (
         <StashDialog repoPath={repo.path} run={run} onClose={() => setStashing(false)} />
       )}
-      {branchDrop && (
-        <DropDialog repo={repo} drop={branchDrop} run={run} onClose={() => setBranchDrop(null)} />
-      )}
+      {dragged && <DragLayer dragged={dragged} onEnd={endDrag} />}
       {confirmation && (
         <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />
       )}

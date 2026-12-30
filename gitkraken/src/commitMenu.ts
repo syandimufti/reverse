@@ -1,6 +1,6 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import * as api from "./api";
-import type { RebaseRange, Repo, WorktreeSource } from "./api";
+import type { RebaseRange, Repo, ResetMode, UndoKind, WorktreeSource } from "./api";
 import type { Confirmation } from "./ConfirmDialog";
 import type { MenuItem } from "./contextMenu";
 import { refName, type Label } from "./labels";
@@ -31,17 +31,60 @@ export async function checkOut(repo: Repo, { name, local, remote }: Label, run: 
     await run(`Checking out ${remote}`, () => api.trackBranch(repo.path, remote!), "createBranch");
     return;
   }
-  const isCurrent = branch.name === repo.branch;
-  const switched =
-    isCurrent ||
-    (await run(
-      `Switching to ${branch.name}`,
-      () => api.switchBranch(repo.path, branch.name),
-      "switch",
-    ));
-  if (switched && !local && branch.upstream === remote && branch.track.startsWith("behind")) {
-    await run(`Updating ${branch.name}`, () => api.fastForward(repo.path, remote!), "move");
-  }
+  await onBranch(repo, branch.name, run, async () => {
+    if (!local && branch.upstream === remote && branch.track.startsWith("behind")) {
+      await run(`Updating ${branch.name}`, () => api.fastForward(repo.path, remote!), "move");
+    }
+  });
+}
+
+/** Switches to `branch` when needed, and runs `action` only if that worked. */
+export async function onBranch(
+  repo: Repo,
+  branch: string,
+  run: RunAction,
+  action: () => unknown,
+) {
+  const ready =
+    repo.branch === branch ||
+    (await run(`Switching to ${branch}`, () => api.switchBranch(repo.path, branch), "switch"));
+  if (ready) await action();
+}
+
+export function resetItem(
+  repo: Repo,
+  branch: string,
+  hash: string,
+  text: string,
+  { run, confirm }: Pick<CommitMenuActions, "run" | "confirm">,
+): MenuItem {
+  const enabled = repo.operation === null;
+  const reset = (mode: ResetMode, undoKind: UndoKind) =>
+    onBranch(repo, branch, run, () =>
+      run(`Resetting ${branch}`, () => api.resetBranch(repo.path, hash, mode), undoKind),
+    );
+  return {
+    text,
+    items: [
+      { text: "Soft - keep all changes", enabled, action: () => reset("soft", "softReset") },
+      {
+        text: "Mixed - keep working copy but reset index",
+        enabled,
+        action: () => reset("mixed", "mixedReset"),
+      },
+      {
+        text: "Hard - discard all changes",
+        enabled,
+        action: () =>
+          confirm({
+            title: `Reset ${branch} to ${hash.slice(0, 7)} and discard changes?`,
+            detail: "Changes you haven't committed to tracked files will be lost. Undo brings back the commits, but not those changes.",
+            action: "Discard and reset",
+            onConfirm: () => reset("hard", "move"),
+          }),
+      },
+    ],
+  };
 }
 
 function deleteItems(repo: Repo, labels: Label[], { run, confirm }: CommitMenuActions) {
@@ -94,7 +137,7 @@ export function commitMenu(
   labels: Label[],
   actions: CommitMenuActions,
 ): MenuItem[] {
-  const { run, confirm, solo, pinned } = actions;
+  const { run, solo, pinned } = actions;
   const { path, branch } = repo;
   const branches = labels.filter((label) => label.kind === "branch");
   const other = branches.find((label) => !label.current);
@@ -177,35 +220,7 @@ export function commitMenu(
   );
   if (branch) {
     items.push(
-      {
-        text: `Reset ${branch} to this commit`,
-        items: [
-          {
-            text: "Soft - keep all changes",
-            enabled: ready,
-            action: () =>
-              run(`Resetting ${branch}`, () => api.resetBranch(path, hash, "soft"), "softReset"),
-          },
-          {
-            text: "Mixed - keep working copy but reset index",
-            enabled: ready,
-            action: () =>
-              run(`Resetting ${branch}`, () => api.resetBranch(path, hash, "mixed"), "mixedReset"),
-          },
-          {
-            text: "Hard - discard all changes",
-            enabled: ready,
-            action: () =>
-              confirm({
-                title: `Reset ${branch} to ${short} and discard changes?`,
-                detail: "Changes you haven't committed to tracked files will be lost. Undo brings back the commits, but not those changes.",
-                action: "Discard and reset",
-                onConfirm: () =>
-                  run(`Resetting ${branch}`, () => api.resetBranch(path, hash, "hard"), "move"),
-              }),
-          },
-        ],
-      },
+      resetItem(repo, branch, hash, `Reset ${branch} to this commit`, actions),
       {
         text: "Rewrite commits from here",
         enabled: ready,

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent } fr
 import type { Commit, Edge, Repo } from "./api";
 import { Avatar } from "./Avatar";
 import { showMenu } from "./contextMenu";
-import { branchDragProps, type BranchDrop } from "./dragBranch";
+import { watchForDrag, type Dragged } from "./DragLayer";
 import { Icon } from "./Icon";
 import type { Label } from "./labels";
 
@@ -92,7 +92,8 @@ type Props = {
   onColumns: (columns: Column[]) => void;
   onSelect: (hash: string | null) => void;
   onLoadMore: () => void;
-  onDropBranch: (drop: BranchDrop) => void;
+  onDrag: (dragged: Dragged) => void;
+  onDrop: (target: Label) => void;
   onMenu: (hash: string, labels: Label[]) => void;
   onCheckOut: (label: Label) => void;
 };
@@ -106,7 +107,8 @@ export function CommitGraph({
   onColumns,
   onSelect,
   onLoadMore,
-  onDropBranch,
+  onDrag,
+  onDrop,
   onMenu,
   onCheckOut,
 }: Props) {
@@ -228,6 +230,12 @@ export function CommitGraph({
                     transform: `translateY(${row.start}px)`,
                   } as CSSProperties
                 }
+                onPointerDown={(event) =>
+                  !commit.isStash &&
+                  watchForDrag(event, (x, y) =>
+                    onDrag({ kind: "commit", hash: commit.hash, subject: commit.subject, x, y }),
+                  )
+                }
                 onClick={() => onSelect(commit.hash)}
                 onContextMenu={(event) => {
                   event.preventDefault();
@@ -239,12 +247,15 @@ export function CommitGraph({
                   {label && (
                     <>
                       <span
-                        className={label.current ? "label current" : "label"}
+                        className={`label${label.current ? " current" : ""}${label.kind === "head" ? "" : " drop-zone"}`}
                         onDoubleClick={() =>
                           label.kind === "branch" && !label.current && onCheckOut(label)
                         }
-                        {...(label.kind === "branch" &&
-                          branchDragProps(label.local ?? label.remote!, onDropBranch))}
+                        onPointerDown={(event) =>
+                          label.kind === "branch" &&
+                          watchForDrag(event, (x, y) => onDrag({ kind: "branch", label, x, y }))
+                        }
+                        onPointerUp={() => label.kind !== "head" && onDrop(label)}
                       >
                         {label.current && <Icon name="check" size={12} />}
                         <b>{label.name}</b>

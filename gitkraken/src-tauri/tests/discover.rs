@@ -1,4 +1,4 @@
-use gitgraph_lib::discover::find_repos;
+use cosmo_lib::discover::find_repos;
 
 #[test]
 fn finds_nested_repositories_and_skips_what_is_inside_them() {

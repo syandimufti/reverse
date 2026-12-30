@@ -84,7 +84,7 @@ export function RebaseEditor({ repoPath, range, busy, run, onClose }: Props) {
         {plan?.published && (
           <p className="notice">
             Some of these commits are already on a remote. After the rebase a normal push will be
-            rejected, and gitgraph does not force push.
+            rejected, and Cosmo does not force push.
           </p>
         )}
         {problem && <p className="notice">{problem}</p>}

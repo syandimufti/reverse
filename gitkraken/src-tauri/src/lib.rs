@@ -61,6 +61,7 @@ pub fn run() {
             commands::reset_branch,
             commands::delete_branch,
             commands::delete_remote_branch,
+            commands::push_to,
             commands::create_tag,
             commands::delete_tag,
             commands::create_patch,
@@ -78,5 +79,5 @@ pub fn run() {
             commands::copy_text,
         ])
         .run(tauri::generate_context!())
-        .expect("failed to start gitgraph");
+        .expect("failed to start Cosmo");
 }

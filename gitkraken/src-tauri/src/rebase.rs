@@ -170,7 +170,7 @@ pub fn start(repo: &Path, range: &RebaseRange, steps: &[RebaseStep]) -> Result<(
     }
 
     let git_dir = git::run(repo, &["rev-parse", "--absolute-git-dir"])?;
-    let folder = Path::new(git_dir.trim_end()).join("gitgraph-rebase");
+    let folder = Path::new(git_dir.trim_end()).join("cosmo-rebase");
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
 
     let mut todo = Todo {
