@@ -1,0 +1,29 @@
+mod commands;
+pub mod diff;
+mod git;
+mod graph;
+pub mod repo;
+pub mod status;
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            commands::load_repo,
+            commands::commit_details,
+            commands::file_diff,
+            commands::stage,
+            commands::unstage,
+            commands::commit,
+            commands::create_branch,
+            commands::switch_branch,
+            commands::track_branch,
+            commands::merge,
+            commands::abort_merge,
+            commands::fetch,
+            commands::pull,
+            commands::push,
+        ])
+        .run(tauri::generate_context!())
+        .expect("failed to start gitgraph");
+}
