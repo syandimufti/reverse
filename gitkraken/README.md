@@ -53,6 +53,8 @@ The tests create temporary repositories and never touch your own.
 
 ## Layout
 
+[WIKI.md](WIKI.md) explains how the parts work together.
+
 - `src-tauri/src/git.rs` runs git.
 - `src-tauri/src/repo.rs` loads a repository and holds the basic operations.
 - `src-tauri/src/create.rs` clones and creates repositories.

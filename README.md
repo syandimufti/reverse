@@ -16,7 +16,7 @@ Cosmo is a Git client for macOS that runs your installed `git`. With it you can:
 - work with stashes, worktrees and several repositories in tabs
 - undo and redo common actions, such as commits, merges and branch switches
 
-The [Cosmo README](gitkraken/README.md) has the full feature list, keyboard shortcuts, tests and code layout.
+The [Cosmo README](gitkraken/README.md) has the full feature list, keyboard shortcuts, tests and code layout. The [wiki](gitkraken/WIKI.md) explains how it works inside.
 
 ### Run it
 

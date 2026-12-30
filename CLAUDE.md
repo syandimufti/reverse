@@ -23,6 +23,14 @@ cargo test --lib graph                                 # unit tests of one modul
 
 The frontend has no tests, and no linter is configured.
 
+## Keep the wiki current (required)
+
+`WIKI.md` describes how Cosmo works. Every code change must keep it true, in the same change:
+
+1. Read the sections about the behaviour you changed, and update them.
+2. Add new files and commands, and remove the ones that are gone.
+3. Run `scripts/wiki-check.sh` and fix every error. It checks names only, so step 1 still needs reading.
+
 ## Architecture
 
 `README.md` says what each backend module is for. The parts below span several files.
