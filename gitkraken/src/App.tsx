@@ -1,3 +1,4 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
@@ -54,6 +55,7 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useStored("sidebarOpen", true);
   const [folder, setFolder] = useStored<string | null>("defaultFolder", null);
   const [zoom, setZoom] = useStored("zoom", 100);
+  const [version, setVersion] = useState("");
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,6 +97,10 @@ export function App() {
     });
     if (path) setFolder(path);
   };
+
+  useEffect(() => {
+    void getVersion().then(setVersion);
+  }, []);
 
   useEffect(() => {
     void getCurrentWebview().setZoom(zoom / 100);
@@ -187,6 +193,9 @@ export function App() {
         <button className="plain" aria-label="Zoom in" title="Zoom in" onClick={() => stepZoom(1)}>
           +
         </button>
+        <span className="version" title="Cosmo version">
+          {version}
+        </span>
       </footer>
     </>
   );

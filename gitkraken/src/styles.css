@@ -81,7 +81,8 @@ button[aria-pressed="true"] { border-color: #3f6fc4; background: #24375c; }
 .segments button + button { margin-left: -1px; }
 .segments button:first-child { border-radius: 5px 0 0 5px; }
 .segments button:last-child { border-radius: 0 5px 5px 0; }
-.status-bar { flex: none; display: flex; justify-content: flex-end; padding: 1px 10px; background: var(--surface); border-top: 1px solid var(--line); font-size: 12px; }
+.status-bar { flex: none; display: flex; align-items: center; justify-content: flex-end; padding: 1px 10px; background: var(--surface); border-top: 1px solid var(--line); font-size: 12px; }
+.version { margin-left: 10px; padding: 0 7px; font: 12px/18px var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 3px; user-select: text; }
 .solo-bar { display: flex; align-items: center; gap: 12px; padding: 4px 14px; background: #24375c; overflow-wrap: anywhere; }
 .busy { width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); }
 
