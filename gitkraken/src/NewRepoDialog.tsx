@@ -11,6 +11,7 @@ type Props = {
   onClose: () => void;
 };
 
+const CONNECTING = "Connecting…";
 const plainText = { autoCapitalize: "off", autoCorrect: "off", spellCheck: false };
 
 /** Accepts the whole command too, because that is what Bitbucket's Clone button copies. */
@@ -29,6 +30,7 @@ export function NewRepoDialog({ kind, folder, onCreated, onClose }: Props) {
   const [parent, setParent] = useState(folder);
   const [typedName, setTypedName] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
+  const stopping = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => dialog.current?.showModal(), []);
@@ -50,16 +52,23 @@ export function NewRepoDialog({ kind, folder, onCreated, onClose }: Props) {
     event.preventDefault();
     if (!parent) return;
     setError(null);
-    setProgress(kind === "clone" ? "Connecting…" : "Creating…");
+    stopping.current = false;
+    setProgress(kind === "clone" ? CONNECTING : "Creating…");
     try {
       const path = await (kind === "clone"
-        ? api.cloneRepo(url, parent, name, setProgress)
+        ? api.cloneRepo(url, parent, name, (line) => !stopping.current && setProgress(line))
         : api.createRepo(parent, name));
       onCreated(path);
     } catch (reason) {
-      setError(String(reason));
+      if (!stopping.current) setError(String(reason));
       setProgress(null);
     }
+  };
+
+  const stop = async () => {
+    stopping.current = true;
+    setProgress("Stopping…");
+    await api.stopClone();
   };
 
   return (
@@ -112,9 +121,20 @@ export function NewRepoDialog({ kind, folder, onCreated, onClose }: Props) {
           </p>
         )}
         <div className="dialog-actions">
-          <button type="button" disabled={running} onClick={onClose}>
-            Cancel
-          </button>
+          {kind === "clone" && running ? (
+            <button
+              type="button"
+              // git has not started yet while this shows.
+              disabled={progress === CONNECTING || stopping.current}
+              onClick={stop}
+            >
+              Stop cloning
+            </button>
+          ) : (
+            <button type="button" disabled={running} onClick={onClose}>
+              Cancel
+            </button>
+          )}
           <button
             className="primary"
             disabled={running || !parent || !name || (kind === "clone" && !url)}

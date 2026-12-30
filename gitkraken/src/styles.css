@@ -88,9 +88,9 @@ button[aria-pressed="true"] { border-color: #3f6fc4; background: #24375c; }
 .error { display: flex; gap: 12px; align-items: start; padding: 10px 14px; background: #43232e; border-bottom: 1px solid var(--rose); }
 .error pre { flex: 1; margin: 0; max-height: 140px; overflow: auto; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
-.workspace { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) 360px; }
-.workspace.collapsed { grid-template-columns: 46px minmax(0, 1fr) 360px; }
-.center { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.workspace { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(160px, var(--sidebar)) minmax(360px, 1fr) minmax(280px, var(--details)); }
+.workspace.collapsed { grid-template-columns: 46px minmax(360px, 1fr) minmax(280px, var(--details)); }
+.center { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 
 .sidebar { background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; padding: 10px; }
 .sidebar header { display: flex; align-items: center; gap: 5px; margin-bottom: 8px; }
@@ -119,6 +119,9 @@ button[aria-pressed="true"] { border-color: #3f6fc4; background: #24375c; }
 .resize-handle::before { content: ""; position: absolute; top: 2px; bottom: 2px; width: 1px; background: var(--line); }
 .resize-handle.left, .resize-handle.left::before { left: 0; }
 .resize-handle.right, .resize-handle.right::before { right: 0; }
+.center > .resize-handle { z-index: 3; }
+.center > .resize-handle.right, .center > .resize-handle.right::before { left: 0; right: auto; }
+.center > .resize-handle.left { left: auto; right: -9px; }
 .resize-handle:hover::before, .resize-handle:active::before { width: 3px; background: var(--accent); }
 .graph-header button { position: absolute; right: 6px; }
 .graph-scroll { flex: 1; overflow-y: auto; }
@@ -138,6 +141,8 @@ button[aria-pressed="true"] { border-color: #3f6fc4; background: #24375c; }
 .lane-cell { position: relative; align-self: stretch; }
 .connector { position: absolute; left: 0; top: calc(50% - 0.5px); height: 1px; background: var(--lane); }
 .band { position: absolute; right: 0; top: 3px; bottom: 3px; background: color-mix(in srgb, var(--lane) 16%, transparent); border-right: 2px solid var(--lane); }
+.commit-row > span { transition: opacity 0.12s; }
+.commit-row.faded > :not(.labels) { opacity: 0.35; }
 .commit-row:hover .band { background: color-mix(in srgb, var(--lane) 28%, transparent); }
 .commit-row:hover .subject { background: var(--surface); }
 .commit-row[aria-selected="true"] .band { background: color-mix(in srgb, var(--lane) 50%, transparent); }
@@ -272,7 +277,7 @@ dialog h2 { font-size: 15px; }
 .rebase-body { flex: 1; overflow-y: auto; padding: 14px; }
 .warning, .conflict-editor .center-header > .icon { color: var(--amber); }
 .workspace.resolving { grid-template-columns: minmax(0, 1fr); }
-.workspace.resolving > .sidebar, .workspace.resolving > .panel { display: none; }
+.workspace.resolving > .sidebar, .workspace.resolving > .panel, .workspace.resolving .center > .resize-handle { display: none; }
 .center-header small { margin-left: 10px; font-weight: 400; color: var(--muted); }
 .side-current { --side: #1fb6cc; }
 .side-incoming { --side: #f0bb3a; }
@@ -310,7 +315,7 @@ tr:hover > .take > .take-line:not(.taken, :disabled)::before { content: "+"; }
 .whole-file { display: grid; gap: 12px; max-width: 560px; padding: 24px; }
 .whole-file button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; text-align: left; }
 .whole-file button span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.checking-out { position: absolute; inset: 0 auto 0 0; z-index: 4; width: 240px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: rgb(12 17 25 / 0.72); animation: appear 0.15s; }
+.checking-out { position: absolute; inset: 0 auto 0 0; z-index: 4; width: var(--sidebar); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: rgb(12 17 25 / 0.72); animation: appear 0.15s; }
 .checking-out::before { content: ""; position: absolute; width: 92px; height: 92px; margin-bottom: 48px; border: 4px solid rgb(90 209 181 / 0.25); border-top-color: var(--accent); border-radius: 50%; animation: turn 0.9s linear infinite; }
 @keyframes appear { from { opacity: 0; } }
 @keyframes turn { to { transform: rotate(1turn); } }

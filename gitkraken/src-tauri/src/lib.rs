@@ -5,7 +5,7 @@ pub mod create;
 pub mod diff;
 pub mod discover;
 pub mod files;
-mod git;
+pub mod git;
 mod graph;
 pub mod operation;
 pub mod patch;
@@ -21,6 +21,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
+        .manage(git::Stopper::default())
         .invoke_handler(tauri::generate_handler![
             commands::commit_details,
             commands::stage,
@@ -47,6 +48,7 @@ pub fn run() {
             commands::delete_stash,
             commands::find_repos,
             commands::clone_repo,
+            commands::stop_clone,
             commands::create_repo,
             commands::fast_forward,
             commands::find_root,

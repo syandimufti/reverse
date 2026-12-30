@@ -1,6 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
-use crate::git;
+use crate::git::{self, Stopper};
 
 fn new_folder(parent: &Path, name: &str) -> Result<PathBuf, String> {
     let mut parts = Path::new(name).components();
@@ -23,11 +23,12 @@ pub fn clone(
     url: &str,
     parent: &Path,
     name: &str,
+    stopper: &Stopper,
     on_progress: impl FnMut(&str),
 ) -> Result<PathBuf, String> {
     let folder = new_folder(parent, name)?;
     let args = ["clone", "--progress", "--", url, name];
-    git::run_with_progress(parent, &args, on_progress)?;
+    git::run_with_progress(parent, &args, stopper, on_progress)?;
     Ok(folder)
 }
 

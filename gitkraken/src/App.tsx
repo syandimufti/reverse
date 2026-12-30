@@ -3,7 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import * as api from "./api";
 import type { Column, Widths } from "./CommitGraph";
-import { RepoView } from "./RepoView";
+import { RepoView, type PanelWidths } from "./RepoView";
 import { TabBar } from "./TabBar";
 import { useStored } from "./useStored";
 import { Welcome } from "./Welcome";
@@ -50,6 +50,7 @@ export function App() {
   const [visited, setVisited] = useState<ReadonlySet<string | null>>(() => new Set([tabs.active]));
   const [columns, setColumns] = useStored<Column[]>("columns", []);
   const [widths, setWidths] = useStored<Widths>("columnWidths", {});
+  const [panelWidths, setPanelWidths] = useStored<PanelWidths>("panelWidths", {});
   const [sidebarOpen, setSidebarOpen] = useStored("sidebarOpen", true);
   const [folder, setFolder] = useStored<string | null>("defaultFolder", null);
   const [zoom, setZoom] = useStored("zoom", 100);
@@ -154,9 +155,11 @@ export function App() {
               recent={readRecent()}
               columns={columns}
               widths={widths}
+              panelWidths={panelWidths}
               sidebarOpen={sidebarOpen}
               onColumns={setColumns}
               onWidths={setWidths}
+              onPanelWidths={setPanelWidths}
               onSidebar={setSidebarOpen}
               onChoose={chooseFolder}
               onOpen={openPath}

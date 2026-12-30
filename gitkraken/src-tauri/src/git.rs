@@ -1,8 +1,9 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufReader, Read, Write};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 
 // Apps opened from Finder get a minimal PATH, which hides Homebrew tools that git hooks and LFS need.
 static LOGIN_PATH: LazyLock<Option<String>> = LazyLock::new(|| {
@@ -94,18 +95,39 @@ pub fn run(repo: &Path, args: &[&str]) -> Result<String, String> {
     run_with_input(repo, args, &[])
 }
 
+/// Lets another thread stop the git command that is running.
+#[derive(Default)]
+pub struct Stopper(Mutex<Option<u32>>);
+
+impl Stopper {
+    /// Stops git and the programs it started, such as ssh. git then removes its unfinished files.
+    pub fn stop(&self) -> Result<(), String> {
+        let group = self.0.lock().unwrap();
+        if let Some(id) = *group {
+            Command::new("kill")
+                .args(["-TERM", &format!("-{id}")])
+                .status()
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+}
+
 /// Passes on every line of progress while git runs.
 pub fn run_with_progress(
     repo: &Path,
     args: &[&str],
+    stopper: &Stopper,
     mut on_progress: impl FnMut(&str),
 ) -> Result<(), String> {
     let mut child = command(repo, args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
+        .process_group(0)
         .spawn()
         .map_err(|e| format!("could not start git: {e}"))?;
+    *stopper.0.lock().unwrap() = Some(child.id());
     let stderr = child.stderr.take().expect("stderr is piped");
     let mut messages = Vec::new();
     let mut line = Vec::new();
@@ -126,6 +148,8 @@ pub fn run_with_progress(
             other => line.push(other),
         }
     }
+    // The id can belong to another program once git has been waited for.
+    *stopper.0.lock().unwrap() = None;
     let status = child.wait().map_err(|e| e.to_string())?;
     if !status.success() {
         return Err(messages.join("\n"));

@@ -142,6 +142,7 @@ export const cloneRepo = (
   name: string,
   onProgress: (line: string) => void,
 ) => invoke<string>("clone_repo", { url, parent, name, onProgress: new Channel(onProgress) });
+export const stopClone = () => invoke<void>("stop_clone");
 export const createRepo = (parent: string, name: string) =>
   invoke<string>("create_repo", { parent, name });
 export const findRoot = (path: string) => invoke<string>("find_root", { path });

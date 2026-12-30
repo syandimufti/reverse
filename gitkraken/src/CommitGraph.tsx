@@ -91,6 +91,15 @@ function stashColors(commits: Commit[]) {
   return colors;
 }
 
+/** Everything that can be reached from `hash`. Children always come before their parents. */
+function historyOf(commits: Commit[], hash: string) {
+  const history = new Set([hash]);
+  for (const commit of commits) {
+    if (history.has(commit.hash)) commit.parents.forEach((parent) => history.add(parent));
+  }
+  return history;
+}
+
 type Props = {
   repo: Repo;
   labels: Label[];
@@ -169,6 +178,8 @@ export function CommitGraph({
     () => commits.findIndex((commit) => commit.hash === hovered),
     [commits, hovered],
   );
+
+  const history = useMemo(() => hovered && historyOf(commits, hovered), [commits, hovered]);
 
   const openMenu = (event: MouseEvent, hash: string) => {
     event.preventDefault();
@@ -295,7 +306,7 @@ export function CommitGraph({
             return (
               <div
                 key={commit.hash}
-                className="commit-row"
+                className={history && !history.has(commit.hash) ? "commit-row faded" : "commit-row"}
                 role="option"
                 aria-selected={commit.hash === selected}
                 style={

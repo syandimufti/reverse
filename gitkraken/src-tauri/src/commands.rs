@@ -1,6 +1,7 @@
 // Every command is `async` so that a slow git process never blocks the window's main thread.
 use std::path::PathBuf;
 
+use tauri::State;
 use tauri::ipc::Channel;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
@@ -10,6 +11,7 @@ use crate::create;
 use crate::diff::Diff;
 use crate::discover;
 use crate::files::{self, BlameLine, FileText, FileVersion};
+use crate::git::Stopper;
 use crate::operation;
 use crate::patch::{self, LineRef};
 use crate::rebase::{self, RebasePlan, RebaseRange, RebaseStep};
@@ -158,11 +160,17 @@ pub fn clone_repo(
     parent: PathBuf,
     name: String,
     on_progress: Channel<String>,
+    stopper: State<Stopper>,
 ) -> Result<PathBuf, String> {
-    create::clone(&url, &parent, &name, |line| {
+    create::clone(&url, &parent, &name, &stopper, |line| {
         // The clone goes on when the window that shows its progress is gone.
         let _ = on_progress.send(line.to_string());
     })
+}
+
+#[tauri::command(async)]
+pub fn stop_clone(stopper: State<Stopper>) -> Result<(), String> {
+    stopper.stop()
 }
 
 #[tauri::command(async)]

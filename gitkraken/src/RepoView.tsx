@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import * as api from "./api";
 import type {
   DiffSource,
@@ -28,6 +28,7 @@ import { labelsOf, refName, type Label } from "./labels";
 import { NewBranchDialog } from "./NewBranchDialog";
 import { RebaseEditor } from "./RebaseEditor";
 import { SharedBranchDialog, type SharedChoice } from "./SharedBranchDialog";
+import { ResizeHandle } from "./ResizeHandle";
 import { Sidebar } from "./Sidebar";
 import { StashDialog } from "./StashDialog";
 import { StashPanel } from "./StashPanel";
@@ -38,6 +39,9 @@ import { WorkingPanel } from "./WorkingPanel";
 
 const PAGE_SIZE = 5000;
 const TOAST_TIME = 3000;
+const DEFAULT_PANELS = { sidebar: 240, details: 360 };
+const MIN_PANELS = { sidebar: 160, details: 280 };
+const MIN_CENTER = 360;
 const BLOCKED_BY_CHANGES = /would be overwritten by checkout/;
 const FIRST_PAGE: LoadOptions = { limit: PAGE_SIZE, solo: [], pinned: null };
 
@@ -48,6 +52,8 @@ export type RunAction = (
   /** The same action, but without keeping uncommitted changes. Offered when they block it. */
   discarding?: () => Promise<void>,
 ) => Promise<boolean>;
+/** The side panels that the user resized. */
+export type PanelWidths = { sidebar?: number; details?: number };
 export type SwitchTo = (branch: string) => Promise<boolean>;
 export type OpenedFile = { source: DiffSource | { kind: "conflicted" }; file: FileChange };
 type Undoable = UndoStep & { label: string };
@@ -71,9 +77,11 @@ type Props = {
   recent: string[];
   columns: Column[];
   widths: Widths;
+  panelWidths: PanelWidths;
   sidebarOpen: boolean;
   onColumns: (columns: Column[]) => void;
   onWidths: (widths: Widths) => void;
+  onPanelWidths: (widths: PanelWidths) => void;
   onSidebar: (open: boolean) => void;
   onChoose: () => void;
   onOpen: (path: string) => void;
@@ -86,9 +94,11 @@ export function RepoView({
   recent,
   columns,
   widths,
+  panelWidths,
   sidebarOpen,
   onColumns,
   onWidths,
+  onPanelWidths,
   onSidebar,
   onChoose,
   onOpen,
@@ -106,6 +116,9 @@ export function RepoView({
     worktree: Worktree;
     onChoose: (choice: SharedChoice) => void;
   } | null>(null);
+  // Saved when the drag ends, so that the other tabs do not render on every move.
+  const [resized, setResized] = useState<PanelWidths | null>(null);
+  const center = useRef<HTMLElement>(null);
   const [blocked, setBlocked] = useState<BlockedSwitch | null>(null);
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkedOut, setCheckedOut] = useState<Position | null>(null);
@@ -350,6 +363,27 @@ export function RepoView({
     );
   };
 
+  const panels = { ...DEFAULT_PANELS, ...(resized ?? panelWidths) };
+  const savePanels = (next: PanelWidths) => {
+    onPanelWidths(next);
+    setResized(null);
+  };
+  const panelHandle = (panel: keyof PanelWidths, label: string, edge: "left" | "right") => (
+    <ResizeHandle
+      label={label}
+      width={panels[panel]}
+      min={MIN_PANELS[panel]}
+      max={() => panels[panel] + center.current!.offsetWidth - MIN_CENTER}
+      edge={edge}
+      onResize={(width) => setResized({ ...panelWidths, [panel]: width })}
+      onDone={(width) => savePanels({ ...panelWidths, [panel]: width })}
+      onReset={() => {
+        const { [panel]: _, ...others } = panelWidths;
+        savePanels(others);
+      }}
+    />
+  );
+
   const deleteStash = (hash: string, name: string) =>
     setConfirmation({
       title: "Delete this stash?",
@@ -482,6 +516,12 @@ export function RepoView({
       )}
       <main
         className={`workspace${sidebarOpen ? "" : " collapsed"}${opened?.source.kind === "conflicted" ? " resolving" : ""}`}
+        style={
+          {
+            "--sidebar": `${panels.sidebar}px`,
+            "--details": `${panels.details}px`,
+          } as CSSProperties
+        }
       >
         <Sidebar
           repo={repo}
@@ -503,7 +543,9 @@ export function RepoView({
             <strong>Checking out branch</strong>
           </div>
         )}
-        <section className="center">
+        <section className="center" ref={center}>
+          {sidebarOpen && panelHandle("sidebar", "branch list", "right")}
+          {panelHandle("details", "details", "left")}
           {rebaseRange ? (
             <RebaseEditor
               repoPath={repo.path}
