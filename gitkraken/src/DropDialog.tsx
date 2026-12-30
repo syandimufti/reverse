@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import * as api from "./api";
 import type { Repo } from "./api";
-import type { RunAction } from "./App";
+import type { RunAction } from "./RepoView";
 import type { BranchDrop } from "./dragBranch";
 
 type Props = { repo: Repo; drop: BranchDrop; run: RunAction; onClose: () => void };

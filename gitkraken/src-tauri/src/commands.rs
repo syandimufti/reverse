@@ -174,3 +174,8 @@ pub fn pop_stash(repo: PathBuf, hash: String) -> Result<(), String> {
 pub fn delete_stash(repo: PathBuf, hash: String) -> Result<(), String> {
     stash::delete(&repo, &hash)
 }
+
+#[tauri::command(async)]
+pub fn find_root(path: PathBuf) -> Result<String, String> {
+    repo::find_root(&path)
+}

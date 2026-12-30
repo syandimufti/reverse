@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import * as api from "./api";
 import type { Diff, DiffSource, FileChange, LineRef, Repo } from "./api";
-import type { RunAction } from "./App";
+import type { RunAction } from "./RepoView";
 
 const MARKS = { context: " ", added: "+", removed: "-", note: "" };
 

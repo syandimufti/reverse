@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api";
 import type { ConflictedFile, Section, Side } from "./api";
-import type { RunAction } from "./App";
+import type { RunAction } from "./RepoView";
 
 type Conflict = Extract<Section, { kind: "conflict" }>;
 type Resolutions = (string | null)[];

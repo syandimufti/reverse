@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import * as api from "./api";
 import type { Ref, Repo } from "./api";
-import type { RunAction } from "./App";
+import type { RunAction } from "./RepoView";
 import { branchDragProps, type BranchDrop } from "./dragBranch";
 
 type SectionProps = { title: string; count: number; children: ReactNode };

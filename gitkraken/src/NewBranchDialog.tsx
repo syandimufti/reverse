@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as api from "./api";
 import type { Repo } from "./api";
-import type { RunAction } from "./App";
+import type { RunAction } from "./RepoView";
 
 type Props = { repo: Repo; start: string | null; run: RunAction; onClose: () => void };
 

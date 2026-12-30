@@ -31,4 +31,5 @@ The tests create temporary repositories and never touch your own.
 - `src-tauri/src/rebase.rs` plans and runs rebases.
 - `src-tauri/src/stash.rs` creates, applies and deletes stashes.
 - `src-tauri/src/undo.rs` reverses the last action.
+- `src/App.tsx` manages the tabs, and `src/RepoView.tsx` is one open repository.
 - `src/api.ts` mirrors the Rust types, so change both together.

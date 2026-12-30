@@ -90,6 +90,7 @@ export type Position = { branch: string | null; head: string | null };
 export type UndoKind = "commit" | "move" | "switch" | "createBranch";
 export type UndoStep = { kind: UndoKind; before: Position; after: Position };
 
+export const findRoot = (path: string) => invoke<string>("find_root", { path });
 export const loadRepo = (repo: string, limit: number) => invoke<Repo>("load_repo", { repo, limit });
 export const commitDetails = (repo: string, hash: string) =>
   invoke<CommitDetails>("commit_details", { repo, hash });

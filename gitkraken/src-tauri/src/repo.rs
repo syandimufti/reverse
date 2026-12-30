@@ -226,10 +226,15 @@ pub fn position(repo: &Path) -> Position {
     }
 }
 
-pub fn load(path: &Path, limit: usize) -> Result<Repo, String> {
+/// Finds the top folder of the repository that contains `path`.
+pub fn find_root(path: &Path) -> Result<String, String> {
     let root = git::run(path, &["rev-parse", "--show-toplevel"])?;
-    let root = root.trim_end_matches(['\r', '\n']);
-    let repo = Path::new(root);
+    Ok(root.trim_end_matches(['\r', '\n']).to_string())
+}
+
+pub fn load(path: &Path, limit: usize) -> Result<Repo, String> {
+    let root = find_root(path)?;
+    let repo = Path::new(&root);
 
     let Position { branch, head } = position(repo);
     let mut commits = load_commits(repo, head.is_some(), limit + 1)?;
@@ -237,7 +242,7 @@ pub fn load(path: &Path, limit: usize) -> Result<Repo, String> {
     commits.truncate(limit);
 
     let mut loaded = Repo {
-        path: root.to_string(),
+        path: root.clone(),
         branch,
         head,
         commits,

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api";
 import type { CommitDetails } from "./api";
-import type { OpenedFile } from "./App";
+import type { OpenedFile } from "./RepoView";
 import { FileList } from "./FileList";
 
 type Props = {

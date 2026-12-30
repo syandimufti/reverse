@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import * as api from "./api";
 import type { FileChange, Repo } from "./api";
-import type { OpenedFile, RunAction } from "./App";
+import type { OpenedFile, RunAction } from "./RepoView";
 import { FileList } from "./FileList";
 
 type Props = {

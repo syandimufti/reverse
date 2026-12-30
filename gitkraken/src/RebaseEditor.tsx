@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api";
 import type { RebaseAction, RebasePlan, RebaseStep } from "./api";
-import type { RunAction } from "./App";
+import type { RunAction } from "./RepoView";
 
 const ACTIONS: { value: RebaseAction; label: string }[] = [
   { value: "pick", label: "Keep" },
