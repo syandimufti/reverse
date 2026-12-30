@@ -13,7 +13,9 @@ use crate::files::{self, BlameLine, FileText, FileVersion};
 use crate::operation;
 use crate::patch::{self, LineRef};
 use crate::rebase::{self, RebasePlan, RebaseRange, RebaseStep};
-use crate::repo::{self, CommitDetails, DiffOptions, DiffSource, LoadOptions, PullMode, Repo};
+use crate::repo::{
+    self, CommitDetails, DiffOptions, DiffSource, LoadOptions, PullMode, Repo, SwitchTarget,
+};
 use crate::stash;
 use crate::undo::{self, UndoStep};
 use crate::web;
@@ -52,6 +54,11 @@ pub fn switch_branch(repo: PathBuf, name: String) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn share_branch(repo: PathBuf, name: String) -> Result<(), String> {
     repo::share_branch(&repo, &name)
+}
+
+#[tauri::command(async)]
+pub fn force_switch(repo: PathBuf, target: SwitchTarget) -> Result<(), String> {
+    repo::force_switch(&repo, &target)
 }
 
 #[tauri::command(async)]

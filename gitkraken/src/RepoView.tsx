@@ -19,6 +19,7 @@ import { ConflictEditor } from "./ConflictEditor";
 import { ConflictPanel } from "./ConflictPanel";
 import { conflictSummary } from "./conflictText";
 import { showMenu } from "./contextMenu";
+import { DiscardDialog, type BlockedSwitch } from "./DiscardDialog";
 import { DragLayer, type Dragged } from "./DragLayer";
 import { dropMenu } from "./dropMenu";
 import { FileView } from "./FileView";
@@ -37,12 +38,15 @@ import { WorkingPanel } from "./WorkingPanel";
 
 const PAGE_SIZE = 5000;
 const TOAST_TIME = 3000;
+const BLOCKED_BY_CHANGES = /would be overwritten by checkout/;
 const FIRST_PAGE: LoadOptions = { limit: PAGE_SIZE, solo: [], pinned: null };
 
 export type RunAction = (
   label: string,
   action: () => Promise<void>,
   undoKind?: UndoKind,
+  /** The same action, but without keeping uncommitted changes. Offered when they block it. */
+  discarding?: () => Promise<void>,
 ) => Promise<boolean>;
 export type SwitchTo = (branch: string) => Promise<boolean>;
 export type OpenedFile = { source: DiffSource | { kind: "conflicted" }; file: FileChange };
@@ -102,6 +106,7 @@ export function RepoView({
     worktree: Worktree;
     onChoose: (choice: SharedChoice) => void;
   } | null>(null);
+  const [blocked, setBlocked] = useState<BlockedSwitch | null>(null);
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkedOut, setCheckedOut] = useState<Position | null>(null);
   const [rebaseRange, setRebaseRange] = useState<RebaseRange | null>(null);
@@ -164,7 +169,7 @@ export function RepoView({
     setRedoable([]);
   };
 
-  const run: RunAction = async (label, action, undoKind) => {
+  const run: RunAction = async (label, action, undoKind, discarding) => {
     if (!latestRepo.current) return false;
     const before = positionOf(latestRepo.current);
     const { operation, status } = latestRepo.current;
@@ -178,7 +183,17 @@ export function RepoView({
       await action();
     } catch (reason) {
       succeeded = false;
-      setError(String(reason));
+      const message = String(reason);
+      if (discarding && BLOCKED_BY_CHANGES.test(message)) {
+        setBusy(null);
+        setCheckingOut(false);
+        const discard = await new Promise<boolean>((onChoose) =>
+          setBlocked({ error: message, onChoose }),
+        );
+        setBlocked(null);
+        return discard ? run(label, discarding, undoKind) : false;
+      }
+      setError(message);
     }
     const loaded = await load(options);
     if (loaded) recordUndo(label, undoKind, before, loaded);
@@ -314,7 +329,12 @@ export function RepoView({
   const switchTo: SwitchTo = async (branch) => {
     const holder = holderOf(repo, branch);
     if (!holder) {
-      return run(`Switching to ${branch}`, () => api.switchBranch(path, branch), "switch");
+      return run(
+        `Switching to ${branch}`,
+        () => api.switchBranch(path, branch),
+        "switch",
+        () => api.forceSwitch(path, { kind: "branch", name: branch, shared: false }),
+      );
     }
     const choice = await new Promise<SharedChoice>((onChoose) =>
       setSharing({ worktree: holder, onChoose }),
@@ -322,7 +342,12 @@ export function RepoView({
     setSharing(null);
     if (choice === "open") onOpen(holder.path);
     if (choice !== "switch") return false;
-    return run(`Switching to ${branch}`, () => api.shareBranch(path, branch), "switch");
+    return run(
+      `Switching to ${branch}`,
+      () => api.shareBranch(path, branch),
+      "switch",
+      () => api.forceSwitch(path, { kind: "branch", name: branch, shared: true }),
+    );
   };
 
   const deleteStash = (hash: string, name: string) =>
@@ -580,6 +605,7 @@ export function RepoView({
       {sharing && (
         <SharedBranchDialog worktree={sharing.worktree} onChoose={sharing.onChoose} />
       )}
+      {blocked && <DiscardDialog {...blocked} />}
       {confirmation && (
         <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />
       )}

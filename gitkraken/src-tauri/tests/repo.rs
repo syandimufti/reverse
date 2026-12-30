@@ -2,7 +2,7 @@ mod support;
 
 use cosmo_lib::diff::LineKind;
 use cosmo_lib::operation;
-use cosmo_lib::repo::{self, DiffOptions, DiffSource, Operation, PullMode};
+use cosmo_lib::repo::{self, DiffOptions, DiffSource, Operation, PullMode, SwitchTarget};
 use cosmo_lib::web;
 use support::{Sandbox, configure, git};
 
@@ -303,4 +303,40 @@ fn fast_forward_never_merges_or_moves_a_diverged_branch() {
     let before = repo::position(&sandbox.root);
     repo::fast_forward(&sandbox.root, "main").unwrap_err();
     assert_eq!(repo::position(&sandbox.root), before);
+}
+
+#[test]
+fn switching_keeps_blocking_changes_unless_they_are_discarded() {
+    let sandbox = Sandbox::new();
+    sandbox.commit("a.txt", "main\n");
+    repo::create_branch(&sandbox.root, "topic", None).unwrap();
+    sandbox.commit("a.txt", "topic\n");
+    sandbox.commit("new.txt", "topic\n");
+    repo::switch_branch(&sandbox.root, "main").unwrap();
+    for name in ["a.txt", "new.txt", "other.txt"] {
+        sandbox.write(name, "mine\n");
+    }
+    let read = |name| std::fs::read_to_string(sandbox.root.join(name)).unwrap();
+
+    let error = repo::switch_branch(&sandbox.root, "topic").unwrap_err();
+    assert!(
+        error.contains("would be overwritten by checkout:\n\ta.txt"),
+        "{error}"
+    );
+    assert_eq!(
+        (read("a.txt"), read("new.txt")),
+        ("mine\n".into(), "mine\n".into())
+    );
+
+    let target = SwitchTarget::Branch {
+        name: "topic".to_string(),
+        shared: false,
+    };
+    repo::force_switch(&sandbox.root, &target).unwrap();
+    assert_eq!(sandbox.load().branch.unwrap(), "topic");
+    assert_eq!(
+        (read("a.txt"), read("new.txt")),
+        ("topic\n".into(), "topic\n".into())
+    );
+    assert_eq!(read("other.txt"), "mine\n");
 }

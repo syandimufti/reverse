@@ -569,6 +569,48 @@ pub fn track_branch(repo: &Path, remote_branch: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum SwitchTarget {
+    /// `shared` allows a branch that another worktree has checked out.
+    Branch {
+        name: String,
+        shared: bool,
+    },
+    RemoteBranch {
+        name: String,
+    },
+    Commit {
+        hash: String,
+    },
+}
+
+/// Throws away uncommitted changes and overwrites the untracked files that are in the way.
+pub fn force_switch(repo: &Path, target: &SwitchTarget) -> Result<(), String> {
+    let mut args = vec!["switch", "--force"];
+    let name = match target {
+        SwitchTarget::Branch { name, shared } => {
+            args.push("--no-guess");
+            if *shared {
+                args.push("--ignore-other-worktrees");
+            }
+            name
+        }
+        SwitchTarget::RemoteBranch { name } => {
+            args.push("--track");
+            name
+        }
+        SwitchTarget::Commit { hash } => {
+            args.push("--detach");
+            hash
+        }
+    };
+    git::reject_option(name)?;
+    args.push(name);
+    git::run(repo, &args)?;
+    Ok(())
+}
+
 pub fn merge(repo: &Path, name: &str) -> Result<(), String> {
     git::reject_option(name)?;
     git::run(repo, &["merge", "--no-edit", name])?;

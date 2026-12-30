@@ -37,7 +37,12 @@ export async function checkOut(
     : (repo.branches.find((other) => other.upstream === remote) ??
       repo.branches.find((other) => other.name === name));
   if (!branch) {
-    await run(`Checking out ${remote}`, () => api.trackBranch(repo.path, remote!), "createBranch");
+    await run(
+      `Checking out ${remote}`,
+      () => api.trackBranch(repo.path, remote!),
+      "createBranch",
+      () => api.forceSwitch(repo.path, { kind: "remoteBranch", name: remote! }),
+    );
     return;
   }
   // Moving a branch that another worktree uses would make its files look changed.
@@ -202,7 +207,13 @@ export function commitMenu(
           })),
         {
           text: "This commit",
-          action: () => run(`Checking out ${short}`, () => api.checkoutCommit(path, hash), "switch"),
+          action: () =>
+            run(
+              `Checking out ${short}`,
+              () => api.checkoutCommit(path, hash),
+              "switch",
+              () => api.forceSwitch(path, { kind: "commit", hash }),
+            ),
         },
       ],
     },

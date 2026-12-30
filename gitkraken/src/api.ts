@@ -126,6 +126,11 @@ export type UndoStep = { kind: UndoKind; before: Position; after: Position };
 
 export type PullMode = "configured" | "fastForwardOnly" | "rebase";
 export type ResetMode = "soft" | "mixed" | "hard";
+export type SwitchTarget =
+  | { kind: "branch"; name: string; shared: boolean }
+  | { kind: "remoteBranch"; name: string }
+  | { kind: "commit"; hash: string };
+
 export type WorktreeSource =
   | { kind: "branch" | "remoteBranch"; name: string }
   | { kind: "commit"; hash: string };
@@ -166,6 +171,9 @@ export const shareBranch = (repo: string, name: string) =>
   invoke<void>("share_branch", { repo, name });
 export const switchBranch = (repo: string, name: string) =>
   invoke<void>("switch_branch", { repo, name });
+/** Throws away uncommitted changes. */
+export const forceSwitch = (repo: string, target: SwitchTarget) =>
+  invoke<void>("force_switch", { repo, target });
 export const trackBranch = (repo: string, name: string) =>
   invoke<void>("track_branch", { repo, name });
 export const fastForward = (repo: string, name: string) =>
