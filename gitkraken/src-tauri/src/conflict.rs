@@ -197,6 +197,21 @@ pub fn save(
     repo::stage(repo, &[path.to_string()])
 }
 
+/// Stages a file that was fixed in another editor.
+pub fn mark_resolved(repo: &Path, path: &str) -> Result<(), String> {
+    let has_markers = read_text(repo, path).is_some_and(|content| {
+        content
+            .split_inclusive('\n')
+            .any(|line| marker(line, "<<<<<<<").is_some() || marker(line, ">>>>>>>").is_some())
+    });
+    if has_markers {
+        return Err(format!(
+            "{path} still contains conflict markers. Open it to resolve them first."
+        ));
+    }
+    repo::stage(repo, &[path.to_string()])
+}
+
 pub fn take_side(repo: &Path, path: &str, side: Side) -> Result<(), String> {
     let file = load(repo, path)?;
     let (exists, option) = match side {

@@ -194,3 +194,7 @@ dialog h2 { font-size: 15px; }
 .step { display: flex; align-items: center; gap: 8px; }
 .step .subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 select { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; width: 190px; }
+
+button.danger { background: var(--rose); border-color: var(--rose); color: #2a0d14; font-weight: 600; }
+.check { display: flex; align-items: center; gap: 8px; }
+.check input { width: auto; accent-color: var(--accent); }

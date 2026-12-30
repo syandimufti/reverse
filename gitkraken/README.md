@@ -29,5 +29,6 @@ The tests create temporary repositories and never touch your own.
 - `src-tauri/src/conflict.rs` reads conflict markers and writes the resolved file.
 - `src-tauri/src/patch.rs` stages and unstages single lines.
 - `src-tauri/src/rebase.rs` plans and runs rebases.
+- `src-tauri/src/stash.rs` creates, applies and deletes stashes.
 - `src-tauri/src/undo.rs` reverses the last action.
 - `src/api.ts` mirrors the Rust types, so change both together.

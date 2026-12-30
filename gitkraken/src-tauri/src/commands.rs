@@ -6,6 +6,7 @@ use crate::diff::Diff;
 use crate::patch::{self, LineRef};
 use crate::rebase::{self, RebasePlan, RebaseStep};
 use crate::repo::{self, CommitDetails, DiffSource, Repo};
+use crate::stash;
 use crate::undo::{self, UndoStep};
 
 #[tauri::command(async)]
@@ -147,4 +148,29 @@ pub fn abort_rebase(repo: PathBuf) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn undo(repo: PathBuf, step: UndoStep) -> Result<(), String> {
     undo::undo(&repo, &step)
+}
+
+#[tauri::command(async)]
+pub fn mark_resolved(repo: PathBuf, path: String) -> Result<(), String> {
+    conflict::mark_resolved(&repo, &path)
+}
+
+#[tauri::command(async)]
+pub fn save_stash(repo: PathBuf, message: String, include_untracked: bool) -> Result<(), String> {
+    stash::save(&repo, &message, include_untracked)
+}
+
+#[tauri::command(async)]
+pub fn apply_stash(repo: PathBuf, hash: String) -> Result<(), String> {
+    stash::apply(&repo, &hash)
+}
+
+#[tauri::command(async)]
+pub fn pop_stash(repo: PathBuf, hash: String) -> Result<(), String> {
+    stash::pop(&repo, &hash)
+}
+
+#[tauri::command(async)]
+pub fn delete_stash(repo: PathBuf, hash: String) -> Result<(), String> {
+    stash::delete(&repo, &hash)
 }

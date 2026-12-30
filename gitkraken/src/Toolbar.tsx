@@ -11,6 +11,7 @@ type Props = {
   onPush: () => void;
   onOpen: () => void;
   onNewBranch: () => void;
+  onStash: () => void;
 };
 
 export function Toolbar({
@@ -22,9 +23,16 @@ export function Toolbar({
   onPush,
   onOpen,
   onNewBranch,
+  onStash,
 }: Props) {
   const disabled = busy !== null;
   const noRemote = repo.remotes.length === 0;
+  const { staged, unstaged, conflicted } = repo.status;
+  const canStash =
+    repo.head !== null &&
+    repo.operation === null &&
+    conflicted.length === 0 &&
+    staged.length + unstaged.length > 0;
   const position =
     repo.operation?.kind === "rebase"
       ? `Rebasing ${repo.operation.branch}`
@@ -61,6 +69,9 @@ export function Toolbar({
         </button>
         <button disabled={disabled} onClick={onNewBranch}>
           New branch
+        </button>
+        <button disabled={disabled || !canStash} onClick={onStash}>
+          Stash
         </button>
         <button
           disabled={disabled || !undoLabel || repo.operation !== null}

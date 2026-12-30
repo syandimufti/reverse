@@ -173,7 +173,7 @@ fn load_refs(repo: &Path, loaded: &mut Repo) -> Result<(), String> {
     Ok(())
 }
 
-fn load_stashes(repo: &Path) -> Result<Vec<Ref>, String> {
+pub fn load_stashes(repo: &Path) -> Result<Vec<Ref>, String> {
     let output = git::run(
         repo,
         &[

@@ -11,6 +11,8 @@ import { DropDialog } from "./DropDialog";
 import { NewBranchDialog } from "./NewBranchDialog";
 import { RebaseEditor } from "./RebaseEditor";
 import { Sidebar } from "./Sidebar";
+import { StashDialog } from "./StashDialog";
+import { StashPanel } from "./StashPanel";
 import { Toolbar } from "./Toolbar";
 import { Welcome } from "./Welcome";
 import { WorkingPanel } from "./WorkingPanel";
@@ -58,6 +60,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [rebaseFrom, setRebaseFrom] = useState<string | null>(null);
   const [branchDrop, setBranchDrop] = useState<BranchDrop | null>(null);
+  const [stashing, setStashing] = useState(false);
   const [undoable, setUndoable] = useState<Undoable[]>([]);
   const latestLoad = useRef(0);
   const latestRepo = useRef<Repo | null>(null);
@@ -201,6 +204,8 @@ export function App() {
     );
   }
 
+  const selectedStash = repo.stashes.find((stash) => stash.hash === selected);
+
   return (
     <div className="app">
       <Toolbar
@@ -212,6 +217,7 @@ export function App() {
         onPush={push}
         onOpen={chooseFolder}
         onNewBranch={() => setBranchStart({ hash: null })}
+        onStash={() => setStashing(true)}
       />
       {errorBanner}
       <main className="workspace">
@@ -261,7 +267,18 @@ export function App() {
             />
           )}
         </section>
-        {selected ? (
+        {selectedStash ? (
+          <StashPanel
+            key={selectedStash.hash}
+            repoPath={repo.path}
+            stash={selectedStash}
+            busy={busy !== null}
+            openedFile={opened}
+            run={run}
+            onOpenFile={openFile}
+            onClose={() => select(null)}
+          />
+        ) : selected ? (
           <CommitDetailsPanel
             repoPath={repo.path}
             hash={selected}
@@ -286,6 +303,9 @@ export function App() {
           />
         )}
       </main>
+      {stashing && (
+        <StashDialog repoPath={repo.path} run={run} onClose={() => setStashing(false)} />
+      )}
       {branchDrop && (
         <DropDialog
           repo={repo}

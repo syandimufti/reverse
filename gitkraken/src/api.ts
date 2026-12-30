@@ -136,3 +136,12 @@ export const continueRebase = (repo: string) => invoke<void>("continue_rebase", 
 export const skipRebase = (repo: string) => invoke<void>("skip_rebase", { repo });
 export const abortRebase = (repo: string) => invoke<void>("abort_rebase", { repo });
 export const undo = (repo: string, step: UndoStep) => invoke<void>("undo", { repo, step });
+export const markResolved = (repo: string, path: string) =>
+  invoke<void>("mark_resolved", { repo, path });
+export const saveStash = (repo: string, message: string, includeUntracked: boolean) =>
+  invoke<void>("save_stash", { repo, message, includeUntracked });
+export const applyStash = (repo: string, hash: string) =>
+  invoke<void>("apply_stash", { repo, hash });
+export const popStash = (repo: string, hash: string) => invoke<void>("pop_stash", { repo, hash });
+export const deleteStash = (repo: string, hash: string) =>
+  invoke<void>("delete_stash", { repo, hash });

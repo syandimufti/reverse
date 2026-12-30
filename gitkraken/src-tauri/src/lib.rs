@@ -6,6 +6,7 @@ mod graph;
 pub mod patch;
 pub mod rebase;
 pub mod repo;
+pub mod stash;
 pub mod status;
 pub mod undo;
 
@@ -30,6 +31,11 @@ pub fn run() {
             commands::load_conflict,
             commands::save_conflict,
             commands::take_side,
+            commands::mark_resolved,
+            commands::save_stash,
+            commands::apply_stash,
+            commands::pop_stash,
+            commands::delete_stash,
             commands::apply_lines,
             commands::plan_rebase,
             commands::start_rebase,

@@ -30,6 +30,10 @@ export function WorkingPanel({ repo, busy, openedFile, run, onOpenFile }: Props)
     onOpenFile(null);
     await run("Staging", () => api.stage(repo.path, pathsOf(files)));
   };
+  const markResolved = async (file: FileChange) => {
+    onOpenFile(null);
+    await run("Resolving", () => api.markResolved(repo.path, file.path));
+  };
   const unstage = async (files: FileChange[]) => {
     onOpenFile(null);
     await run("Unstaging", () => api.unstage(repo.path, pathsOf(files)));
@@ -59,6 +63,14 @@ export function WorkingPanel({ repo, busy, openedFile, run, onOpenFile }: Props)
           <button disabled={busy} onClick={abortMerge}>
             Abort merge
           </button>
+        </div>
+      )}
+      {operation === null && conflicted.length > 0 && (
+        <div className="merge-banner">
+          <p>
+            These changes conflict with your files. Open each conflict to resolve it. If they came
+            from a stash, the stash was kept, so you can delete it when you are done.
+          </p>
         </div>
       )}
       {operation?.kind === "rebase" && (
@@ -100,7 +112,7 @@ export function WorkingPanel({ repo, busy, openedFile, run, onOpenFile }: Props)
               files={conflicted}
               openedPath={openedPathIn("conflicted")}
               onOpen={(file) => onOpenFile({ source: { kind: "conflicted" }, file })}
-              action={{ label: "Mark resolved", disabled: busy, onClick: (file) => stage([file]) }}
+              action={{ label: "Mark resolved", disabled: busy, onClick: markResolved }}
             />
           </>
         )}
