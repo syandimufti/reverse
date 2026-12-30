@@ -28,6 +28,7 @@ pub fn run() {
             commands::commit,
             commands::create_branch,
             commands::switch_branch,
+            commands::share_branch,
             commands::track_branch,
             commands::merge,
             commands::fetch,

@@ -553,6 +553,16 @@ pub fn switch_branch(repo: &Path, name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Switches to a branch even when another worktree has it checked out.
+pub fn share_branch(repo: &Path, name: &str) -> Result<(), String> {
+    git::reject_option(name)?;
+    git::run(
+        repo,
+        &["switch", "--no-guess", "--ignore-other-worktrees", name],
+    )?;
+    Ok(())
+}
+
 pub fn track_branch(repo: &Path, remote_branch: &str) -> Result<(), String> {
     git::reject_option(remote_branch)?;
     git::run(repo, &["switch", "--track", remote_branch])?;

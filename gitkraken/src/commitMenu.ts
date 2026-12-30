@@ -4,10 +4,11 @@ import type { RebaseRange, Repo, ResetMode, UndoKind, WorktreeSource } from "./a
 import type { Confirmation } from "./ConfirmDialog";
 import type { MenuItem } from "./contextMenu";
 import { refName, type Label } from "./labels";
-import type { RunAction } from "./RepoView";
+import type { RunAction, SwitchTo } from "./RepoView";
 
 export type CommitMenuActions = {
   run: RunAction;
+  switchTo: SwitchTo;
   confirm: (confirmation: Confirmation) => void;
   newBranch: (hash: string) => void;
   newTag: (hash: string, annotated: boolean) => void;
@@ -21,8 +22,16 @@ export type CommitMenuActions = {
 
 const separator: MenuItem = { item: "Separator" };
 
+/** Finds the other worktree that has `branch` checked out. */
+export const holderOf = (repo: Repo, branch: string) =>
+  repo.worktrees.find((worktree) => worktree.branch === branch && worktree.path !== repo.path);
+
 /** Moves to a branch. A remote branch also brings its local branch up to date when that is safe. */
-export async function checkOut(repo: Repo, { name, local, remote }: Label, run: RunAction) {
+export async function checkOut(
+  repo: Repo,
+  { name, local, remote }: Label,
+  { run, switchTo }: Pick<CommitMenuActions, "run" | "switchTo">,
+) {
   const branch = local
     ? repo.branches.find((other) => other.name === local)!
     : (repo.branches.find((other) => other.upstream === remote) ??
@@ -31,8 +40,14 @@ export async function checkOut(repo: Repo, { name, local, remote }: Label, run: 
     await run(`Checking out ${remote}`, () => api.trackBranch(repo.path, remote!), "createBranch");
     return;
   }
-  await onBranch(repo, branch.name, run, async () => {
-    if (!local && branch.upstream === remote && branch.track.startsWith("behind")) {
+  // Moving a branch that another worktree uses would make its files look changed.
+  const canUpdate =
+    !local &&
+    branch.upstream === remote &&
+    branch.track.startsWith("behind") &&
+    !holderOf(repo, branch.name);
+  await onBranch(repo, branch.name, switchTo, async () => {
+    if (canUpdate) {
       await run(`Updating ${branch.name}`, () => api.fastForward(repo.path, remote!), "move");
     }
   });
@@ -42,13 +57,10 @@ export async function checkOut(repo: Repo, { name, local, remote }: Label, run: 
 export async function onBranch(
   repo: Repo,
   branch: string,
-  run: RunAction,
+  switchTo: SwitchTo,
   action: () => unknown,
 ) {
-  const ready =
-    repo.branch === branch ||
-    (await run(`Switching to ${branch}`, () => api.switchBranch(repo.path, branch), "switch"));
-  if (ready) await action();
+  if (repo.branch === branch || (await switchTo(branch))) await action();
 }
 
 export function resetItem(
@@ -56,11 +68,11 @@ export function resetItem(
   branch: string,
   hash: string,
   text: string,
-  { run, confirm }: Pick<CommitMenuActions, "run" | "confirm">,
+  { run, switchTo, confirm }: Pick<CommitMenuActions, "run" | "switchTo" | "confirm">,
 ): MenuItem {
   const enabled = repo.operation === null;
   const reset = (mode: ResetMode, undoKind: UndoKind) =>
-    onBranch(repo, branch, run, () =>
+    onBranch(repo, branch, switchTo, () =>
       run(`Resetting ${branch}`, () => api.resetBranch(repo.path, hash, mode), undoKind),
     );
   return {
@@ -186,7 +198,7 @@ export function commitMenu(
           .filter((label) => !label.current)
           .map((label) => ({
             text: label.local ?? label.remote!,
-            action: () => checkOut(repo, label, run),
+            action: () => checkOut(repo, label, actions),
           })),
         {
           text: "This commit",

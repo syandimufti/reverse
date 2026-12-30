@@ -162,6 +162,8 @@ export const unstage = (repo: string, paths: string[]) => invoke<void>("unstage"
 export const commit = (repo: string, message: string) => invoke<void>("commit", { repo, message });
 export const createBranch = (repo: string, name: string, start: string | null) =>
   invoke<void>("create_branch", { repo, name, start });
+export const shareBranch = (repo: string, name: string) =>
+  invoke<void>("share_branch", { repo, name });
 export const switchBranch = (repo: string, name: string) =>
   invoke<void>("switch_branch", { repo, name });
 export const trackBranch = (repo: string, name: string) =>

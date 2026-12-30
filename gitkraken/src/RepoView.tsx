@@ -13,7 +13,7 @@ import type {
 } from "./api";
 import { CommitDetailsPanel } from "./CommitDetailsPanel";
 import { CommitGraph, type Column, type Widths } from "./CommitGraph";
-import { checkOut, commitMenu } from "./commitMenu";
+import { checkOut, commitMenu, holderOf } from "./commitMenu";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
 import { ConflictEditor } from "./ConflictEditor";
 import { ConflictPanel } from "./ConflictPanel";
@@ -26,6 +26,7 @@ import logo from "./logo.png";
 import { labelsOf, refName, type Label } from "./labels";
 import { NewBranchDialog } from "./NewBranchDialog";
 import { RebaseEditor } from "./RebaseEditor";
+import { SharedBranchDialog, type SharedChoice } from "./SharedBranchDialog";
 import { Sidebar } from "./Sidebar";
 import { StashDialog } from "./StashDialog";
 import { StashPanel } from "./StashPanel";
@@ -43,6 +44,7 @@ export type RunAction = (
   action: () => Promise<void>,
   undoKind?: UndoKind,
 ) => Promise<boolean>;
+export type SwitchTo = (branch: string) => Promise<boolean>;
 export type OpenedFile = { source: DiffSource | { kind: "conflicted" }; file: FileChange };
 type Undoable = UndoStep & { label: string };
 
@@ -96,6 +98,10 @@ export function RepoView({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stopped, setStopped] = useState<string | null>(null);
+  const [sharing, setSharing] = useState<{
+    worktree: Worktree;
+    onChoose: (choice: SharedChoice) => void;
+  } | null>(null);
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkedOut, setCheckedOut] = useState<Position | null>(null);
   const [rebaseRange, setRebaseRange] = useState<RebaseRange | null>(null);
@@ -305,6 +311,20 @@ export function RepoView({
     );
   }
 
+  const switchTo: SwitchTo = async (branch) => {
+    const holder = holderOf(repo, branch);
+    if (!holder) {
+      return run(`Switching to ${branch}`, () => api.switchBranch(path, branch), "switch");
+    }
+    const choice = await new Promise<SharedChoice>((onChoose) =>
+      setSharing({ worktree: holder, onChoose }),
+    );
+    setSharing(null);
+    if (choice === "open") onOpen(holder.path);
+    if (choice !== "switch") return false;
+    return run(`Switching to ${branch}`, () => api.shareBranch(path, branch), "switch");
+  };
+
   const deleteStash = (hash: string, name: string) =>
     setConfirmation({
       title: "Delete this stash?",
@@ -333,6 +353,7 @@ export function RepoView({
     void showMenu(
       commitMenu(repo, hash, menuLabels, {
         run,
+        switchTo,
         confirm: setConfirmation,
         newBranch: (start) => setBranchStart({ hash: start }),
         newTag: (target, annotated) => setTagging({ hash: target, annotated }),
@@ -355,6 +376,7 @@ export function RepoView({
     if (!dragged) return;
     const items = dropMenu(repo, dragged, target, {
       run,
+      switchTo,
       confirm: setConfirmation,
       rebase: startRebase,
       push: (branch, remoteBranch) => push(() => api.pushTo(path, branch, remoteBranch)),
@@ -396,6 +418,7 @@ export function RepoView({
         repo={repo}
         busy={busy}
         run={run}
+        switchTo={switchTo}
         undoLabel={undoable.at(-1)?.label}
         redoLabel={redoable.at(-1)?.label}
         recent={recent}
@@ -442,7 +465,7 @@ export function RepoView({
           active={active}
           onOpen={onSidebar}
           onSelect={select}
-          onCheckOut={(label) => !busy && checkOut(repo, label, run)}
+          onCheckOut={(label) => !busy && checkOut(repo, label, { run, switchTo })}
           onDrag={(item) => !busy && setDragged(item)}
           onDrop={dropOn}
           onMenu={openMenu}
@@ -503,7 +526,7 @@ export function RepoView({
               onDrag={(item) => !busy && setDragged(item)}
           onDrop={dropOn}
               onMenu={openMenu}
-              onCheckOut={(label) => !busy && checkOut(repo, label, run)}
+              onCheckOut={(label) => !busy && checkOut(repo, label, { run, switchTo })}
             />
           )}
         </section>
@@ -554,6 +577,9 @@ export function RepoView({
         <StashDialog repoPath={repo.path} run={run} onClose={() => setStashing(false)} />
       )}
       {dragged && <DragLayer dragged={dragged} onEnd={endDrag} />}
+      {sharing && (
+        <SharedBranchDialog worktree={sharing.worktree} onChoose={sharing.onChoose} />
+      )}
       {confirmation && (
         <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />
       )}

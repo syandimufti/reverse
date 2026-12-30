@@ -3,7 +3,7 @@ import * as api from "./api";
 import type { PullMode, Repo } from "./api";
 import { showMenu } from "./contextMenu";
 import { Icon, type IconName } from "./Icon";
-import type { RunAction } from "./RepoView";
+import type { RunAction, SwitchTo } from "./RepoView";
 
 type ToolProps = {
   icon: IconName;
@@ -26,6 +26,7 @@ type Props = {
   repo: Repo;
   busy: string | null;
   run: RunAction;
+  switchTo: SwitchTo;
   undoLabel: string | undefined;
   redoLabel: string | undefined;
   recent: string[];
@@ -42,6 +43,7 @@ export function Toolbar({
   repo,
   busy,
   run,
+  switchTo,
   undoLabel,
   redoLabel,
   recent,
@@ -86,8 +88,7 @@ export function Toolbar({
         text: name,
         checked: name === repo.branch,
         action: () => {
-          if (name !== repo.branch)
-            void run(`Switching to ${name}`, () => api.switchBranch(repo.path, name), "switch");
+          if (name !== repo.branch) void switchTo(name);
         },
       })),
     );

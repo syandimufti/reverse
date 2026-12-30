@@ -236,6 +236,12 @@ fn worktrees_are_created_listed_and_removed() {
     assert!(listed[1].path.ends_with("by branch"));
 
     std::fs::write(base.join("by branch/a.txt"), "edited\n").unwrap();
+    let branch = listed[1].branch.as_ref().unwrap();
+    repo::switch_branch(root, branch).unwrap_err();
+    repo::share_branch(root, branch).unwrap();
+    assert_eq!(sandbox.load().branch.as_ref(), Some(branch));
+    repo::switch_branch(root, "main").unwrap();
+
     worktree::remove(root, &listed[1].path).unwrap_err();
     worktree::remove(root, &listed[2].path).unwrap();
     assert_eq!(worktree::list(root).unwrap().len(), 2);

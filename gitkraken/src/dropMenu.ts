@@ -5,7 +5,7 @@ import type { MenuItem } from "./contextMenu";
 import type { Dragged } from "./DragLayer";
 import { refName, type Label } from "./labels";
 
-type DropActions = Pick<CommitMenuActions, "run" | "confirm" | "rebase"> & {
+type DropActions = Pick<CommitMenuActions, "run" | "switchTo" | "confirm" | "rebase"> & {
   push: (branch: string, remoteBranch: string) => void;
 };
 
@@ -16,7 +16,7 @@ export function dropMenu(
   target: Label,
   actions: DropActions,
 ): MenuItem[] {
-  const { run, confirm, rebase, push } = actions;
+  const { run, switchTo, confirm, rebase, push } = actions;
   const { path } = repo;
   const enabled = repo.operation === null;
 
@@ -29,7 +29,7 @@ export function dropMenu(
         text: `Cherry pick ${short} into ${local}`,
         enabled,
         action: () =>
-          onBranch(repo, local, run, () =>
+          onBranch(repo, local, switchTo, () =>
             run(`Cherry picking ${short}`, () => api.cherryPick(path, dragged.hash), "move"),
           ),
       },
@@ -48,7 +48,7 @@ export function dropMenu(
       text: `Merge ${sourceName} into ${local}`,
       enabled,
       action: () =>
-        onBranch(repo, local, run, () =>
+        onBranch(repo, local, switchTo, () =>
           run(`Merging ${sourceName}`, () => api.merge(path, sourceName), "move"),
         ),
     });
@@ -61,7 +61,7 @@ export function dropMenu(
       text: `Rebase ${branch} onto ${targetName}`,
       enabled,
       action: () =>
-        onBranch(repo, branch, run, () =>
+        onBranch(repo, branch, switchTo, () =>
           run(`Rebasing onto ${targetName}`, () => api.rebaseOnto(path, targetName), "move"),
         ),
     },
@@ -69,7 +69,7 @@ export function dropMenu(
       text: `Interactive rebase ${branch} onto ${targetName}`,
       enabled,
       action: () =>
-        onBranch(repo, branch, run, () => rebase({ kind: "onto", name: targetName })),
+        onBranch(repo, branch, switchTo, () => rebase({ kind: "onto", name: targetName })),
     },
     { item: "Separator" },
   );

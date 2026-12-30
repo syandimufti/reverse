@@ -50,6 +50,11 @@ pub fn switch_branch(repo: PathBuf, name: String) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+pub fn share_branch(repo: PathBuf, name: String) -> Result<(), String> {
+    repo::share_branch(&repo, &name)
+}
+
+#[tauri::command(async)]
 pub fn track_branch(repo: PathBuf, name: String) -> Result<(), String> {
     repo::track_branch(&repo, &name)
 }
