@@ -22,7 +22,7 @@ import { showMenu } from "./contextMenu";
 import { DragLayer, type Dragged } from "./DragLayer";
 import { dropMenu } from "./dropMenu";
 import { FileView } from "./FileView";
-import { Icon } from "./Icon";
+import logo from "./logo.png";
 import { labelsOf, refName, type Label } from "./labels";
 import { NewBranchDialog } from "./NewBranchDialog";
 import { RebaseEditor } from "./RebaseEditor";
@@ -30,10 +30,12 @@ import { Sidebar } from "./Sidebar";
 import { StashDialog } from "./StashDialog";
 import { StashPanel } from "./StashPanel";
 import { TagDialog } from "./TagDialog";
+import { Toast } from "./Toast";
 import { Toolbar } from "./Toolbar";
 import { WorkingPanel } from "./WorkingPanel";
 
 const PAGE_SIZE = 5000;
+const TOAST_TIME = 3000;
 const FIRST_PAGE: LoadOptions = { limit: PAGE_SIZE, solo: [], pinned: null };
 
 export type RunAction = (
@@ -94,6 +96,8 @@ export function RepoView({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stopped, setStopped] = useState<string | null>(null);
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [checkedOut, setCheckedOut] = useState<Position | null>(null);
   const [rebaseRange, setRebaseRange] = useState<RebaseRange | null>(null);
   const [tagging, setTagging] = useState<{ hash: string; annotated: boolean } | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -158,7 +162,9 @@ export function RepoView({
     if (!latestRepo.current) return false;
     const before = positionOf(latestRepo.current);
     const { operation, status } = latestRepo.current;
+    const isCheckout = undoKind === "switch" || undoKind === "createBranch";
     setBusy(label);
+    setCheckingOut(isCheckout);
     setError(null);
     setStopped(null);
     let succeeded = true;
@@ -170,17 +176,20 @@ export function RepoView({
     }
     const loaded = await load(options);
     if (loaded) recordUndo(label, undoKind, before, loaded);
+    if (succeeded && loaded && isCheckout) setCheckedOut(positionOf(loaded));
     if (!succeeded && loaded) {
       const hasNewConflicts =
         status.conflicted.length === 0 && loaded.status.conflicted.length > 0;
       if (hasNewConflicts) {
         setError(null);
+        setCheckedOut(null);
         setStopped(conflictSummary(loaded));
       }
       // The steps to finish or abort a stopped action are in the working changes panel.
       if (hasNewConflicts || (!operation && loaded.operation)) select(null);
     }
     setBusy(null);
+    setCheckingOut(false);
     return succeeded;
   };
 
@@ -199,6 +208,12 @@ export function RepoView({
     setRedoable(redone ? redoable.slice(0, -1) : []);
     if (redone) setUndoable([...undoable, step]);
   };
+
+  useEffect(() => {
+    if (!checkedOut) return;
+    const timer = setTimeout(() => setCheckedOut(null), TOAST_TIME);
+    return () => clearTimeout(timer);
+  }, [checkedOut]);
 
   const endDrag = useCallback(() => setDragged(null), []);
 
@@ -402,16 +417,14 @@ export function RepoView({
         </div>
       )}
       {stopped && (
-        <div className="toast" role="alert">
-          <Icon name="warning" size={20} />
-          <p>
-            <strong>Conflicts to resolve</strong>
-            {stopped}. Open each file on the right to choose what to keep.
-          </p>
-          <button className="plain" aria-label="Dismiss" onClick={() => setStopped(null)}>
-            ×
-          </button>
-        </div>
+        <Toast kind="warning" title="Conflicts to resolve" onClose={() => setStopped(null)}>
+          {stopped}. Open each file on the right to choose what to keep.
+        </Toast>
+      )}
+      {checkedOut && (
+        <Toast kind="success" title="Checkout successful" onClose={() => setCheckedOut(null)}>
+          {checkedOut.branch ?? `Commit ${checkedOut.head?.slice(0, 7)}`}
+        </Toast>
       )}
       {selected && repo.status.conflicted.length > 0 && (
         <div className="solo-bar">
@@ -436,6 +449,12 @@ export function RepoView({
           onOpenWorktree={onOpen}
           onWorktreeMenu={openWorktreeMenu}
         />
+        {checkingOut && (
+          <div className="checking-out" role="status">
+            <img src={logo} alt="" width="64" height="64" />
+            <strong>Checking out branch</strong>
+          </div>
+        )}
         <section className="center">
           {rebaseRange ? (
             <RebaseEditor

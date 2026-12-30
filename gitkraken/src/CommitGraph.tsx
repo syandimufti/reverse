@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import type { Commit, Edge, Repo } from "./api";
 import { Avatar } from "./Avatar";
 import { conflictSummary } from "./conflictText";
@@ -7,6 +7,7 @@ import { showMenu } from "./contextMenu";
 import { watchForDrag, type Dragged } from "./DragLayer";
 import { Icon } from "./Icon";
 import type { Label } from "./labels";
+import { LabelTag } from "./LabelTag";
 import { ResizeHandle } from "./ResizeHandle";
 
 const ROW_HEIGHT = 28;
@@ -163,6 +164,18 @@ export function CommitGraph({
     else if (target < commits.length) onSelect(commits[target].hash);
   };
 
+  const [hovered, setHovered] = useState<string | null>(null);
+  const hoveredIndex = useMemo(
+    () => commits.findIndex((commit) => commit.hash === hovered),
+    [commits, hovered],
+  );
+
+  const openMenu = (event: MouseEvent, hash: string) => {
+    event.preventDefault();
+    onSelect(hash);
+    onMenu(hash, labelsByCommit.get(hash) ?? []);
+  };
+
   const chooseLabel = (others: Label[]) =>
     showMenu(
       others.map((label) => ({
@@ -259,7 +272,15 @@ export function CommitGraph({
         onKeyDown={moveSelection}
       >
         {commits.length === 0 && <p className="empty">No commits yet. Stage files and make the first one.</p>}
-        <div className="graph-rows" style={{ height: virtualizer.getTotalSize() }}>
+        <div
+          className="graph-rows"
+          style={{ height: virtualizer.getTotalSize() }}
+          onPointerOver={({ target }) => {
+            const labelled = (target as Element).closest<HTMLElement>("[data-labels]");
+            setHovered(labelled?.dataset.labels ?? null);
+          }}
+          onPointerLeave={() => setHovered(null)}
+        >
           {rows.map((row) => {
             const commit = commits[row.index];
             const commitLabels = labelsByCommit.get(commit.hash) ?? [];
@@ -292,32 +313,17 @@ export function CommitGraph({
                   )
                 }
                 onClick={() => onSelect(commit.hash)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  onSelect(commit.hash);
-                  onMenu(commit.hash, commitLabels);
-                }}
+                onContextMenu={(event) => openMenu(event, commit.hash)}
               >
-                <span className="labels" title={commitLabels.map(({ name }) => name).join("\n")}>
+                <span className="labels" data-labels={label && commit.hash}>
                   {label && (
                     <>
-                      <span
-                        className={`label${label.current ? " current" : ""}${label.kind === "head" ? "" : " drop-zone"}`}
-                        onDoubleClick={() =>
-                          label.kind === "branch" && !label.current && onCheckOut(label)
-                        }
-                        onPointerDown={(event) =>
-                          label.kind === "branch" &&
-                          watchForDrag(event, (x, y) => onDrag({ kind: "branch", label, x, y }))
-                        }
-                        onPointerUp={() => label.kind !== "head" && onDrop(label)}
-                      >
-                        {label.current && <Icon name="check" size={12} />}
-                        <b>{label.name}</b>
-                        {label.local && <Icon name="laptop" size={12} />}
-                        {label.remote && <Icon name="cloud" size={12} />}
-                        {label.kind === "tag" && <Icon name="tag" size={12} />}
-                      </span>
+                      <LabelTag
+                        label={label}
+                        onDrag={onDrag}
+                        onDrop={onDrop}
+                        onCheckOut={onCheckOut}
+                      />
                       {commitLabels.length > 1 && (
                         <button
                           className="more-labels"
@@ -391,6 +397,30 @@ export function CommitGraph({
               );
             })}
           </svg>
+          {hovered && hoveredIndex >= 0 && (
+            <div
+              className="label-list"
+              data-labels={hovered}
+              style={
+                {
+                  "--lane": colorOf(commits[hoveredIndex].graph.color),
+                  top: hoveredIndex * ROW_HEIGHT,
+                } as CSSProperties
+              }
+              onClick={() => onSelect(hovered)}
+              onContextMenu={(event) => openMenu(event, hovered)}
+            >
+              {labelsByCommit.get(hovered)?.map((label) => (
+                <LabelTag
+                  key={`${label.kind} ${label.local ?? label.remote ?? label.name}`}
+                  label={label}
+                  onDrag={onDrag}
+                  onDrop={onDrop}
+                  onCheckOut={onCheckOut}
+                />
+              ))}
+            </div>
+          )}
         </div>
         {repo.hasMore && (
           <button className="load-more" disabled={busy} onClick={onLoadMore}>
