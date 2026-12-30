@@ -55,6 +55,7 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [rebaseFrom, setRebaseFrom] = useState<string | null>(null);
   const [branchDrop, setBranchDrop] = useState<BranchDrop | null>(null);
+  const [message, setMessage] = useState("");
   const [stashing, setStashing] = useState(false);
   const [undoable, setUndoable] = useState<Undoable[]>([]);
   const latestLoad = useRef(0);
@@ -156,6 +157,11 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [active]);
+
+  const mergeMessage = repo?.operation?.kind === "merge" ? repo.operation.message : null;
+  useEffect(() => {
+    if (mergeMessage) setMessage(mergeMessage);
+  }, [mergeMessage]);
 
   const select = (hash: string | null) => {
     setSelected(hash);
@@ -300,6 +306,8 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
             openedFile={opened}
             run={run}
             onOpenFile={openFile}
+            message={message}
+            onMessage={setMessage}
           />
         )}
       </main>

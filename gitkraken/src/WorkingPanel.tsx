@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { type FormEvent } from "react";
 import * as api from "./api";
 import type { FileChange, Repo } from "./api";
 import type { OpenedFile, RunAction } from "./RepoView";
@@ -10,21 +10,25 @@ type Props = {
   openedFile: OpenedFile | null;
   run: RunAction;
   onOpenFile: (opened: OpenedFile | null) => void;
+  message: string;
+  onMessage: (message: string) => void;
 };
 
 // A staged rename has to be unstaged through both of its paths.
 const pathsOf = (files: FileChange[]) =>
   files.flatMap((file) => (file.originalPath ? [file.originalPath, file.path] : [file.path]));
 
-export function WorkingPanel({ repo, busy, openedFile, run, onOpenFile }: Props) {
+export function WorkingPanel({
+  repo,
+  busy,
+  openedFile,
+  run,
+  onOpenFile,
+  message,
+  onMessage,
+}: Props) {
   const { staged, unstaged, conflicted } = repo.status;
   const { operation } = repo;
-  const mergeMessage = operation?.kind === "merge" ? operation.message : null;
-  const [message, setMessage] = useState("");
-
-  useEffect(() => {
-    if (mergeMessage) setMessage(mergeMessage);
-  }, [mergeMessage]);
 
   const stage = async (files: FileChange[]) => {
     onOpenFile(null);
@@ -41,11 +45,11 @@ export function WorkingPanel({ repo, busy, openedFile, run, onOpenFile }: Props)
   const commit = async (event: FormEvent) => {
     event.preventDefault();
     onOpenFile(null);
-    if (await run("Committing", () => api.commit(repo.path, message), "commit")) setMessage("");
+    if (await run("Committing", () => api.commit(repo.path, message), "commit")) onMessage("");
   };
   const abortMerge = async () => {
     onOpenFile(null);
-    if (await run("Aborting merge", () => api.abortMerge(repo.path))) setMessage("");
+    if (await run("Aborting merge", () => api.abortMerge(repo.path))) onMessage("");
   };
 
   const openedPathIn = (...kinds: OpenedFile["source"]["kind"][]) =>
@@ -150,7 +154,7 @@ export function WorkingPanel({ repo, busy, openedFile, run, onOpenFile }: Props)
             placeholder="Commit message"
             rows={4}
             value={message}
-            onChange={(event) => setMessage(event.target.value)}
+            onChange={(event) => onMessage(event.target.value)}
           />
           <button
             className="primary"
@@ -158,7 +162,7 @@ export function WorkingPanel({ repo, busy, openedFile, run, onOpenFile }: Props)
               busy ||
               !message.trim() ||
               conflicted.length > 0 ||
-              (staged.length === 0 && mergeMessage === null)
+              (staged.length === 0 && operation?.kind !== "merge")
             }
           >
             {`Commit to ${repo.branch ?? "detached HEAD"}`}

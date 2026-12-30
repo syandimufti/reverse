@@ -1,6 +1,7 @@
 mod support;
 
 use gitgraph_lib::diff::LineKind;
+use gitgraph_lib::pull_request;
 use gitgraph_lib::repo::{self, DiffSource, Operation};
 use support::{Sandbox, configure, git};
 
@@ -223,4 +224,49 @@ fn option_like_names_are_rejected() {
     assert!(repo::create_branch(&sandbox.root, "--orphan", None).is_err());
     assert!(repo::switch_branch(&sandbox.root, "-").is_err());
     assert!(repo::merge(&sandbox.root, "--abort").is_err());
+}
+
+#[test]
+fn pull_request_needs_a_pushed_branch_that_is_not_the_default() {
+    let remote = tempfile::tempdir().unwrap();
+    git(remote.path(), &["init", "-q", "--bare", "-b", "main"]);
+    let local = remote.path().to_str().unwrap();
+    let sandbox = Sandbox::new();
+    let root = &sandbox.root;
+    sandbox.commit("a.txt", "a\n");
+    git(root, &["remote", "add", "origin", local]);
+    assert!(pull_request::url(root).unwrap_err().contains("Push"));
+
+    repo::push(root).unwrap();
+    git(root, &["remote", "set-head", "origin", "main"]);
+    assert!(
+        pull_request::url(root)
+            .unwrap_err()
+            .contains("default branch")
+    );
+
+    repo::create_branch(root, "local-name", None).unwrap();
+    git(
+        root,
+        &["push", "-q", "-u", "origin", "local-name:team/pushed-name"],
+    );
+    assert!(
+        pull_request::url(root)
+            .unwrap_err()
+            .contains("not a GitHub")
+    );
+
+    git(
+        root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@bitbucket.org:team/app.git",
+        ],
+    );
+    assert_eq!(
+        pull_request::url(root).unwrap(),
+        "https://bitbucket.org/team/app/pull-requests/new?source=team/pushed-name"
+    );
 }

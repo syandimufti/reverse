@@ -4,6 +4,7 @@ pub mod diff;
 mod git;
 mod graph;
 pub mod patch;
+pub mod pull_request;
 pub mod rebase;
 pub mod repo;
 pub mod stash;
@@ -29,6 +30,7 @@ pub fn run() {
             commands::fetch,
             commands::pull,
             commands::push,
+            commands::open_pull_request,
             commands::load_conflict,
             commands::save_conflict,
             commands::take_side,

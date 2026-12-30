@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use crate::conflict::{self, ConflictedFile, Side};
 use crate::diff::Diff;
 use crate::patch::{self, LineRef};
+use crate::pull_request;
 use crate::rebase::{self, RebasePlan, RebaseStep};
 use crate::repo::{self, CommitDetails, DiffSource, Repo};
 use crate::stash;
@@ -178,4 +179,10 @@ pub fn delete_stash(repo: PathBuf, hash: String) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn find_root(path: PathBuf) -> Result<String, String> {
     repo::find_root(&path)
+}
+
+#[tauri::command(async)]
+pub fn open_pull_request(repo: PathBuf) -> Result<(), String> {
+    let url = pull_request::url(&repo)?;
+    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
 }

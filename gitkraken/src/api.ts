@@ -146,3 +146,4 @@ export const applyStash = (repo: string, hash: string) =>
 export const popStash = (repo: string, hash: string) => invoke<void>("pop_stash", { repo, hash });
 export const deleteStash = (repo: string, hash: string) =>
   invoke<void>("delete_stash", { repo, hash });
+export const openPullRequest = (repo: string) => invoke<void>("open_pull_request", { repo });
