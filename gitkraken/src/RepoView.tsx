@@ -421,6 +421,7 @@ export function RepoView({
               onLoadMore={() => changeOptions({ limit: options.limit + PAGE_SIZE })}
               onDropBranch={setBranchDrop}
               onMenu={openMenu}
+              onCheckOut={(label) => !busy && checkOut(repo, label, run)}
             />
           )}
         </section>

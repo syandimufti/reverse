@@ -130,6 +130,7 @@ export type WorktreeSource =
   | { kind: "branch" | "remoteBranch"; name: string }
   | { kind: "commit"; hash: string };
 
+export const findRepos = (folder: string) => invoke<string[]>("find_repos", { folder });
 export const findRoot = (path: string) => invoke<string>("find_root", { path });
 export const loadRepo = (repo: string, options: LoadOptions) =>
   invoke<Repo>("load_repo", { repo, options });
@@ -157,6 +158,8 @@ export const switchBranch = (repo: string, name: string) =>
   invoke<void>("switch_branch", { repo, name });
 export const trackBranch = (repo: string, name: string) =>
   invoke<void>("track_branch", { repo, name });
+export const fastForward = (repo: string, name: string) =>
+  invoke<void>("fast_forward", { repo, name });
 export const merge = (repo: string, name: string) => invoke<void>("merge", { repo, name });
 export const fetchAll = (repo: string) => invoke<void>("fetch", { repo });
 export const pull = (repo: string, mode: PullMode) => invoke<void>("pull", { repo, mode });

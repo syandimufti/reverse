@@ -21,12 +21,27 @@ export type CommitMenuActions = {
 
 const separator: MenuItem = { item: "Separator" };
 
-export function checkOut(repo: Repo, label: Label, run: RunAction) {
-  const local =
-    label.local ?? repo.branches.find((branch) => branch.upstream === label.remote)?.name;
-  return local
-    ? run(`Switching to ${local}`, () => api.switchBranch(repo.path, local), "switch")
-    : run(`Checking out ${label.remote}`, () => api.trackBranch(repo.path, label.remote!), "createBranch");
+/** Moves to a branch. A remote branch also brings its local branch up to date when that is safe. */
+export async function checkOut(repo: Repo, { name, local, remote }: Label, run: RunAction) {
+  const branch = local
+    ? repo.branches.find((other) => other.name === local)!
+    : (repo.branches.find((other) => other.upstream === remote) ??
+      repo.branches.find((other) => other.name === name));
+  if (!branch) {
+    await run(`Checking out ${remote}`, () => api.trackBranch(repo.path, remote!), "createBranch");
+    return;
+  }
+  const isCurrent = branch.name === repo.branch;
+  const switched =
+    isCurrent ||
+    (await run(
+      `Switching to ${branch.name}`,
+      () => api.switchBranch(repo.path, branch.name),
+      "switch",
+    ));
+  if (switched && !local && branch.upstream === remote && branch.track.startsWith("behind")) {
+    await run(`Updating ${branch.name}`, () => api.fastForward(repo.path, remote!), "move");
+  }
 }
 
 function deleteItems(repo: Repo, labels: Label[], { run, confirm }: CommitMenuActions) {

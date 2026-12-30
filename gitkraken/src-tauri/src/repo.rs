@@ -548,6 +548,12 @@ pub fn merge(repo: &Path, name: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub fn fast_forward(repo: &Path, name: &str) -> Result<(), String> {
+    git::reject_option(name)?;
+    git::run(repo, &["merge", "--ff-only", name])?;
+    Ok(())
+}
+
 /// Splits `origin/feature/x` into the remote and its branch. Remote names may contain slashes.
 pub fn split_remote_branch(repo: &Path, name: &str) -> Result<(String, String), String> {
     git::run(repo, &["remote"])?

@@ -50,6 +50,7 @@ export function App() {
   const [visited, setVisited] = useState<ReadonlySet<string | null>>(() => new Set([tabs.active]));
   const [columns, setColumns] = useStored<Column[]>("columns", []);
   const [sidebarOpen, setSidebarOpen] = useStored("sidebarOpen", true);
+  const [folder, setFolder] = useStored<string | null>("defaultFolder", null);
   const [zoom, setZoom] = useStored("zoom", 100);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,8 +77,21 @@ export function App() {
   };
 
   const chooseFolder = async () => {
-    const path = await open({ directory: true, title: "Open a Git repository" });
+    const path = await open({
+      directory: true,
+      title: "Open a Git repository",
+      defaultPath: folder ?? undefined,
+    });
     if (path) await openPath(path);
+  };
+
+  const chooseDefaultFolder = async () => {
+    const path = await open({
+      directory: true,
+      title: "Choose the folder with your repositories",
+      defaultPath: folder ?? undefined,
+    });
+    if (path) setFolder(path);
   };
 
   useEffect(() => {
@@ -147,7 +161,14 @@ export function App() {
             />
           ))}
         {tabs.active === null && (
-          <Welcome recent={readRecent()} busy={opening} onChoose={chooseFolder} onOpen={openPath} />
+          <Welcome
+            recent={readRecent()}
+            folder={folder}
+            busy={opening}
+            onChoose={chooseFolder}
+            onChooseFolder={chooseDefaultFolder}
+            onOpen={openPath}
+          />
         )}
       </div>
       <footer className="status-bar">

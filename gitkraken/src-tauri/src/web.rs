@@ -43,7 +43,9 @@ fn page_url(host: &str, project: &str, page: &Page) -> Option<String> {
     let project = encode(project);
     let (is_github, site) = match host.to_ascii_lowercase().as_str() {
         "github.com" | "ssh.github.com" => (true, "https://github.com"),
-        "bitbucket.org" | "altssh.bitbucket.org" => (false, "https://bitbucket.org"),
+        "bitbucket.org" | "ssh.bitbucket.org" | "altssh.bitbucket.org" => {
+            (false, "https://bitbucket.org")
+        }
         _ => return None,
     };
     let path = match (page, is_github) {
@@ -164,7 +166,7 @@ mod tests {
             "https://bitbucket.org/team/app/pull-requests/new?source=fix/%C3%A9%2B1"
         );
         assert_eq!(
-            url("bitbucket.org", Page::Branch("a b")).unwrap(),
+            url("ssh.bitbucket.org", Page::Branch("a b")).unwrap(),
             "https://bitbucket.org/team/app/branch/a%20b"
         );
         assert_eq!(

@@ -283,3 +283,22 @@ fn pull_request_needs_a_pushed_branch_that_is_not_the_default() {
         "https://bitbucket.org/team/app/pull-requests/new?source=team/pushed-name"
     );
 }
+
+#[test]
+fn fast_forward_never_merges_or_moves_a_diverged_branch() {
+    let sandbox = Sandbox::new();
+    sandbox.commit("a.txt", "a\n");
+    repo::create_branch(&sandbox.root, "ahead", None).unwrap();
+    sandbox.commit("b.txt", "b\n");
+    let ahead = repo::position(&sandbox.root).head;
+    repo::switch_branch(&sandbox.root, "main").unwrap();
+    repo::fast_forward(&sandbox.root, "ahead").unwrap();
+    assert_eq!(repo::position(&sandbox.root).head, ahead);
+
+    sandbox.commit("c.txt", "c\n");
+    repo::switch_branch(&sandbox.root, "ahead").unwrap();
+    sandbox.commit("d.txt", "d\n");
+    let before = repo::position(&sandbox.root);
+    repo::fast_forward(&sandbox.root, "main").unwrap_err();
+    assert_eq!(repo::position(&sandbox.root), before);
+}

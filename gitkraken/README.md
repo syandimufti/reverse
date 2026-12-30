@@ -34,6 +34,7 @@ The tests create temporary repositories and never touch your own.
 - `src-tauri/src/operation.rs` continues, skips or aborts whatever stopped on a conflict.
 - `src-tauri/src/worktree.rs` lists, creates and removes worktrees.
 - `src-tauri/src/files.rs` reads, saves, blames and lists files.
+- `src-tauri/src/discover.rs` finds the repositories in your default folder.
 - `src-tauri/src/web.rs` builds GitHub and Bitbucket page addresses.
 - `src-tauri/src/undo.rs` reverses the last action and repeats it.
 - `src/App.tsx` manages the tabs, and `src/RepoView.tsx` is one open repository.

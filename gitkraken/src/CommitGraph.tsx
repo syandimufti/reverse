@@ -94,6 +94,7 @@ type Props = {
   onLoadMore: () => void;
   onDropBranch: (drop: BranchDrop) => void;
   onMenu: (hash: string, labels: Label[]) => void;
+  onCheckOut: (label: Label) => void;
 };
 
 export function CommitGraph({
@@ -107,6 +108,7 @@ export function CommitGraph({
   onLoadMore,
   onDropBranch,
   onMenu,
+  onCheckOut,
 }: Props) {
   const { commits, status } = repo;
   const scroller = useRef<HTMLDivElement>(null);
@@ -140,6 +142,15 @@ export function CommitGraph({
     if (target < 0) onSelect(null);
     else if (target < commits.length) onSelect(commits[target].hash);
   };
+
+  const chooseLabel = (others: Label[]) =>
+    showMenu(
+      others.map((label) => ({
+        text: label.kind === "tag" ? `Tag ${label.name}` : `Checkout ${label.local ?? label.remote}`,
+        enabled: label.kind === "branch" && !busy,
+        action: () => onCheckOut(label),
+      })),
+    );
 
   const allColumns = Object.keys(COLUMNS) as Column[];
   const chooseColumns = () =>
@@ -229,6 +240,9 @@ export function CommitGraph({
                     <>
                       <span
                         className={label.current ? "label current" : "label"}
+                        onDoubleClick={() =>
+                          label.kind === "branch" && !label.current && onCheckOut(label)
+                        }
                         {...(label.kind === "branch" &&
                           branchDragProps(label.local ?? label.remote!, onDropBranch))}
                       >
@@ -238,7 +252,15 @@ export function CommitGraph({
                         {label.remote && <Icon name="cloud" size={12} />}
                         {label.kind === "tag" && <Icon name="tag" size={12} />}
                       </span>
-                      {commitLabels.length > 1 && <small>+{commitLabels.length - 1}</small>}
+                      {commitLabels.length > 1 && (
+                        <button
+                          className="more-labels"
+                          aria-label="Show the other branches and tags"
+                          onClick={() => chooseLabel(commitLabels.slice(1))}
+                        >
+                          +{commitLabels.length - 1}
+                        </button>
+                      )}
                       <i />
                     </>
                   )}

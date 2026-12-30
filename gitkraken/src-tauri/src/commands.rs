@@ -6,6 +6,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use crate::actions::{self, ResetMode};
 use crate::conflict::{self, ConflictedFile, Side};
 use crate::diff::Diff;
+use crate::discover;
 use crate::files::{self, BlameLine, FileText, FileVersion};
 use crate::operation;
 use crate::patch::{self, LineRef};
@@ -130,6 +131,16 @@ pub fn pop_stash(repo: PathBuf, hash: String) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn delete_stash(repo: PathBuf, hash: String) -> Result<(), String> {
     stash::delete(&repo, &hash)
+}
+
+#[tauri::command(async)]
+pub fn find_repos(folder: PathBuf) -> Result<Vec<String>, String> {
+    discover::find_repos(&folder)
+}
+
+#[tauri::command(async)]
+pub fn fast_forward(repo: PathBuf, name: String) -> Result<(), String> {
+    repo::fast_forward(&repo, &name)
 }
 
 #[tauri::command(async)]
