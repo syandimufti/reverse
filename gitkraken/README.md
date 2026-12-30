@@ -24,6 +24,10 @@ The tests create temporary repositories and never touch your own.
 ## Layout
 
 - `src-tauri/src/git.rs` runs git.
-- `src-tauri/src/repo.rs` holds every read and write operation.
+- `src-tauri/src/repo.rs` loads a repository and holds the basic operations.
 - `src-tauri/src/graph.rs` assigns commits to graph lanes.
+- `src-tauri/src/conflict.rs` reads conflict markers and writes the resolved file.
+- `src-tauri/src/patch.rs` stages and unstages single lines.
+- `src-tauri/src/rebase.rs` plans and runs rebases.
+- `src-tauri/src/undo.rs` reverses the last action.
 - `src/api.ts` mirrors the Rust types, so change both together.

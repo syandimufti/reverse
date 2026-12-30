@@ -1,3 +1,4 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -16,14 +17,30 @@ static LOGIN_PATH: LazyLock<Option<String>> = LazyLock::new(|| {
     path.contains('/').then(|| path.to_string())
 });
 
+pub fn fingerprint(content: &[u8]) -> String {
+    let mut hasher = DefaultHasher::new();
+    content.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+pub fn reject_option(name: &str) -> Result<(), String> {
+    if name.starts_with('-') {
+        return Err(format!("'{name}' is not a valid name"));
+    }
+    Ok(())
+}
+
 fn execute(repo: &Path, args: &[&str], input: &[u8]) -> Result<Output, String> {
     let mut command = Command::new("git");
     command
-        .args(["--no-pager", "--literal-pathspecs", "-C"])
+        .args(["--no-pager", "--literal-pathspecs"])
+        .args(["-c", "diff.suppressBlankEmpty=false", "-C"])
         .arg(repo)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_EDITOR", "true")
+        .env_remove("GIT_SEQUENCE_EDITOR")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

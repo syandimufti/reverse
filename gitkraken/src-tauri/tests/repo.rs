@@ -1,65 +1,8 @@
-use std::path::{Path, PathBuf};
-use std::process::Command;
+mod support;
 
 use gitgraph_lib::diff::LineKind;
-use gitgraph_lib::repo::{self, DiffSource};
-use tempfile::TempDir;
-
-struct Sandbox {
-    _dir: TempDir,
-    root: PathBuf,
-}
-
-fn git(repo: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_string()
-}
-
-fn configure(repo: &Path) {
-    for (key, value) in [
-        ("user.name", "Test"),
-        ("user.email", "test@example.com"),
-        ("commit.gpgsign", "false"),
-        ("core.hooksPath", "/dev/null"),
-        ("pull.rebase", "false"),
-    ] {
-        git(repo, &["config", key, value]);
-    }
-}
-
-impl Sandbox {
-    fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        git(&root, &["init", "-q", "-b", "main"]);
-        configure(&root);
-        Sandbox { _dir: dir, root }
-    }
-
-    fn write(&self, name: &str, content: &str) {
-        std::fs::write(self.root.join(name), content).unwrap();
-    }
-
-    fn commit(&self, name: &str, content: &str) {
-        self.write(name, content);
-        repo::stage(&self.root, &[name.to_string()]).unwrap();
-        repo::commit(&self.root, &format!("add {name}")).unwrap();
-    }
-
-    fn load(&self) -> repo::Repo {
-        repo::load(&self.root, 100).unwrap()
-    }
-}
+use gitgraph_lib::repo::{self, DiffSource, Operation};
+use support::{Sandbox, configure, git};
 
 #[test]
 fn repository_without_commits_can_stage_unstage_and_commit() {
@@ -202,19 +145,14 @@ fn conflicted_merge_is_reported_and_can_be_aborted_or_finished() {
     let loaded = sandbox.load();
     assert_eq!(loaded.status.conflicted[0].path, "a.txt");
     assert_eq!(
-        loaded.merge_message.as_deref(),
-        Some("Merge branch 'topic'")
-    );
-    let diff = repo::file_diff(&sandbox.root, &DiffSource::Conflicted, "a.txt", None).unwrap();
-    assert!(
-        diff.hunks[0]
-            .lines
-            .iter()
-            .any(|l| l.text.starts_with("<<<<<<<"))
+        loaded.operation,
+        Some(Operation::Merge {
+            message: "Merge branch 'topic'".to_string()
+        })
     );
 
     repo::abort_merge(&sandbox.root).unwrap();
-    assert!(sandbox.load().merge_message.is_none());
+    assert!(sandbox.load().operation.is_none());
 
     repo::merge(&sandbox.root, "topic").unwrap_err();
     sandbox.commit("a.txt", "both\n");

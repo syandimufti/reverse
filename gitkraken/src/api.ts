@@ -15,6 +15,8 @@ export type Branch = { name: string; hash: string; upstream: string | null; trac
 export type Ref = { name: string; hash: string };
 export type FileChange = { path: string; originalPath: string | null; status: string };
 
+export type Operation = { kind: "merge"; message: string } | { kind: "rebase"; branch: string };
+
 export type Repo = {
   path: string;
   branch: string | null;
@@ -27,7 +29,7 @@ export type Repo = {
   tags: Ref[];
   stashes: Ref[];
   status: { staged: FileChange[]; unstaged: FileChange[]; conflicted: FileChange[] };
-  mergeMessage: string | null;
+  operation: Operation | null;
 };
 
 export type CommitDetails = {
@@ -42,7 +44,7 @@ export type CommitDetails = {
 
 export type DiffSource =
   | { kind: "commit"; hash: string }
-  | { kind: "staged" | "unstaged" | "untracked" | "conflicted" };
+  | { kind: "staged" | "unstaged" | "untracked" };
 
 export type DiffLine = {
   kind: "context" | "added" | "removed" | "note";
@@ -54,8 +56,39 @@ export type DiffLine = {
 export type Diff = {
   binary: boolean;
   truncated: boolean;
+  fingerprint: string;
   hunks: { header: string; lines: DiffLine[] }[];
 };
+
+export type LineRef = { hunk: number; line: number };
+
+export type Section =
+  | { kind: "text"; text: string }
+  | { kind: "conflict"; current: string; base: string | null; incoming: string };
+
+export type ConflictedFile = {
+  inCurrent: boolean;
+  inIncoming: boolean;
+  text: {
+    sections: Section[];
+    currentLabel: string;
+    incomingLabel: string;
+    fingerprint: string;
+  } | null;
+};
+
+export type Side = "current" | "incoming";
+
+export type RebasePlan = {
+  commits: { hash: string; author: string; message: string }[];
+  published: boolean;
+};
+export type RebaseAction = "pick" | "squash" | "fixup" | "drop";
+export type RebaseStep = { hash: string; action: RebaseAction; message: string };
+
+export type Position = { branch: string | null; head: string | null };
+export type UndoKind = "commit" | "move" | "switch" | "createBranch";
+export type UndoStep = { kind: UndoKind; before: Position; after: Position };
 
 export const loadRepo = (repo: string, limit: number) => invoke<Repo>("load_repo", { repo, limit });
 export const commitDetails = (repo: string, hash: string) =>
@@ -76,3 +109,30 @@ export const abortMerge = (repo: string) => invoke<void>("abort_merge", { repo }
 export const fetchAll = (repo: string) => invoke<void>("fetch", { repo });
 export const pull = (repo: string) => invoke<void>("pull", { repo });
 export const push = (repo: string) => invoke<void>("push", { repo });
+export const loadConflict = (repo: string, path: string) =>
+  invoke<ConflictedFile>("load_conflict", { repo, path });
+export const saveConflict = (
+  repo: string,
+  path: string,
+  fingerprint: string,
+  resolutions: string[],
+) => invoke<void>("save_conflict", { repo, path, fingerprint, resolutions });
+export const takeSide = (repo: string, path: string, side: Side) =>
+  invoke<void>("take_side", { repo, path, side });
+export const applyLines = (
+  repo: string,
+  source: DiffSource,
+  path: string,
+  fingerprint: string,
+  selection: LineRef[],
+) => invoke<void>("apply_lines", { repo, source, path, fingerprint, selection });
+export const planRebase = (repo: string, hash: string) =>
+  invoke<RebasePlan>("plan_rebase", { repo, hash });
+export const startRebase = (repo: string, hash: string, steps: RebaseStep[]) =>
+  invoke<void>("start_rebase", { repo, hash, steps });
+export const rebaseOnto = (repo: string, name: string) =>
+  invoke<void>("rebase_onto", { repo, name });
+export const continueRebase = (repo: string) => invoke<void>("continue_rebase", { repo });
+export const skipRebase = (repo: string) => invoke<void>("skip_rebase", { repo });
+export const abortRebase = (repo: string) => invoke<void>("abort_rebase", { repo });
+export const undo = (repo: string, step: UndoStep) => invoke<void>("undo", { repo, step });

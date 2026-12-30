@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use crate::git;
+
 const MAX_LINES: usize = 5000;
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -24,6 +26,8 @@ pub struct Line {
 #[serde(rename_all = "camelCase")]
 pub struct Hunk {
     pub header: String,
+    pub old_start: u32,
+    pub new_start: u32,
     pub lines: Vec<Line>,
 }
 
@@ -32,6 +36,8 @@ pub struct Hunk {
 pub struct Diff {
     pub binary: bool,
     pub truncated: bool,
+    /// Identifies the exact patch, to detect that the file changed later.
+    pub fingerprint: String,
     pub hunks: Vec<Hunk>,
 }
 
@@ -43,7 +49,10 @@ fn hunk_start(header: &str) -> Option<(u32, u32)> {
 }
 
 pub fn parse(patch: &str) -> Diff {
-    let mut diff = Diff::default();
+    let mut diff = Diff {
+        fingerprint: git::fingerprint(patch.as_bytes()),
+        ..Diff::default()
+    };
     let (mut old, mut new) = (0, 0);
     let mut in_hunk = false;
     let mut count = 0;
@@ -54,6 +63,8 @@ pub fn parse(patch: &str) -> Diff {
             in_hunk = true;
             diff.hunks.push(Hunk {
                 header: raw.to_string(),
+                old_start: old,
+                new_start: new,
                 lines: Vec::new(),
             });
             continue;

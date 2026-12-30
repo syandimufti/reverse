@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import * as api from "./api";
-import type { DiffSource, FileChange, Repo } from "./api";
+import type { FileChange, Repo } from "./api";
 import type { OpenedFile, RunAction } from "./App";
 import { FileList } from "./FileList";
 
@@ -18,12 +18,13 @@ const pathsOf = (files: FileChange[]) =>
 
 export function WorkingPanel({ repo, busy, openedFile, run, onOpenFile }: Props) {
   const { staged, unstaged, conflicted } = repo.status;
-  const merging = repo.mergeMessage !== null;
+  const { operation } = repo;
+  const mergeMessage = operation?.kind === "merge" ? operation.message : null;
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    if (repo.mergeMessage) setMessage(repo.mergeMessage);
-  }, [repo.mergeMessage]);
+    if (mergeMessage) setMessage(mergeMessage);
+  }, [mergeMessage]);
 
   const stage = async (files: FileChange[]) => {
     onOpenFile(null);
@@ -36,28 +37,59 @@ export function WorkingPanel({ repo, busy, openedFile, run, onOpenFile }: Props)
   const commit = async (event: FormEvent) => {
     event.preventDefault();
     onOpenFile(null);
-    if (await run("Committing", () => api.commit(repo.path, message))) setMessage("");
+    if (await run("Committing", () => api.commit(repo.path, message), "commit")) setMessage("");
   };
   const abortMerge = async () => {
     onOpenFile(null);
     if (await run("Aborting merge", () => api.abortMerge(repo.path))) setMessage("");
   };
 
-  const openedPathIn = (...kinds: DiffSource["kind"][]) =>
+  const openedPathIn = (...kinds: OpenedFile["source"]["kind"][]) =>
     openedFile && kinds.includes(openedFile.source.kind) ? openedFile.file.path : undefined;
 
   return (
     <aside className="panel">
-      {merging && (
+      {operation?.kind === "merge" && (
         <div className="merge-banner">
           <p>
             {conflicted.length > 0
-              ? "Merge in progress. Fix the conflicts in your editor, then mark each file resolved."
+              ? "Merge in progress. Open each conflict to resolve it."
               : "Merge in progress. Commit to finish it."}
           </p>
           <button disabled={busy} onClick={abortMerge}>
             Abort merge
           </button>
+        </div>
+      )}
+      {operation?.kind === "rebase" && (
+        <div className="merge-banner">
+          <p>
+            {conflicted.length > 0
+              ? "Rebase stopped. Open each conflict to resolve it. Here, “current” is the branch you are rebasing onto and “incoming” is your commit."
+              : "Rebase stopped. Continue to finish it."}
+          </p>
+          <div className="commit-actions">
+            <button
+              className="primary"
+              disabled={busy || conflicted.length > 0}
+              onClick={() => run("Continuing rebase", () => api.continueRebase(repo.path))}
+            >
+              Continue
+            </button>
+            <button
+              disabled={busy}
+              title="Leave out the commit that caused the stop"
+              onClick={() => run("Skipping commit", () => api.skipRebase(repo.path))}
+            >
+              Skip commit
+            </button>
+            <button
+              disabled={busy}
+              onClick={() => run("Aborting rebase", () => api.abortRebase(repo.path))}
+            >
+              Abort rebase
+            </button>
+          </div>
         </div>
       )}
       <div className="panel-scroll">
@@ -99,23 +131,28 @@ export function WorkingPanel({ repo, busy, openedFile, run, onOpenFile }: Props)
           action={{ label: "Unstage", disabled: busy, onClick: (file) => unstage([file]) }}
         />
       </div>
-      <form className="commit-form" onSubmit={commit}>
-        <textarea
-          aria-label="Commit message"
-          placeholder="Commit message"
-          rows={4}
-          value={message}
-          onChange={(event) => setMessage(event.target.value)}
-        />
-        <button
-          className="primary"
-          disabled={
-            busy || !message.trim() || conflicted.length > 0 || (staged.length === 0 && !merging)
-          }
-        >
-          {`Commit to ${repo.branch ?? "detached HEAD"}`}
-        </button>
-      </form>
+      {operation?.kind !== "rebase" && (
+        <form className="commit-form" onSubmit={commit}>
+          <textarea
+            aria-label="Commit message"
+            placeholder="Commit message"
+            rows={4}
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+          />
+          <button
+            className="primary"
+            disabled={
+              busy ||
+              !message.trim() ||
+              conflicted.length > 0 ||
+              (staged.length === 0 && mergeMessage === null)
+            }
+          >
+            {`Commit to ${repo.branch ?? "detached HEAD"}`}
+          </button>
+        </form>
+      )}
     </aside>
   );
 }

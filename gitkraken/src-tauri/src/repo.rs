@@ -6,6 +6,7 @@ use crate::diff::{self, Diff};
 use crate::git;
 use crate::graph::{Layout, Row};
 use crate::status::{self, FileChange, Status};
+use crate::undo::Position;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +35,13 @@ pub struct Ref {
     pub hash: String,
 }
 
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Operation {
+    Merge { message: String },
+    Rebase { branch: String },
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Repo {
@@ -50,8 +58,8 @@ pub struct Repo {
     pub tags: Vec<Ref>,
     pub stashes: Vec<Ref>,
     pub status: Status,
-    /// Present while a merge waits to be committed.
-    pub merge_message: Option<String>,
+    /// Present while a merge or rebase waits to be finished.
+    pub operation: Option<Operation>,
 }
 
 #[derive(Debug, Serialize)]
@@ -73,7 +81,6 @@ pub enum DiffSource {
     Staged,
     Unstaged,
     Untracked,
-    Conflicted,
 }
 
 fn split_hashes(field: &str) -> Vec<String> {
@@ -84,13 +91,6 @@ fn parse_timestamp(field: &str) -> Result<i64, String> {
     field
         .parse()
         .map_err(|_| format!("unexpected commit date from git: {field}"))
-}
-
-fn reject_option(name: &str) -> Result<(), String> {
-    if name.starts_with('-') {
-        return Err(format!("'{name}' is not a valid name"));
-    }
-    Ok(())
 }
 
 fn load_commits(repo: &Path, has_head: bool, limit: usize) -> Result<Vec<Commit>, String> {
@@ -194,14 +194,36 @@ fn load_stashes(repo: &Path) -> Result<Vec<Ref>, String> {
         .collect())
 }
 
-fn load_merge_message(repo: &Path) -> Result<Option<String>, String> {
+fn load_operation(repo: &Path) -> Result<Option<Operation>, String> {
+    for state in ["rebase-merge", "rebase-apply"] {
+        let folder = git::run(repo, &["rev-parse", "--git-path", state])?;
+        let head_name = repo.join(folder.trim_end()).join("head-name");
+        if let Ok(name) = std::fs::read_to_string(head_name) {
+            return Ok(Some(Operation::Rebase {
+                branch: name.trim().trim_start_matches("refs/heads/").to_string(),
+            }));
+        }
+    }
     if git::run(repo, &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).is_err() {
         return Ok(None);
     }
     let file = git::run(repo, &["rev-parse", "--git-path", "MERGE_MSG"])?;
     let message = std::fs::read_to_string(repo.join(file.trim_end())).map_err(|e| e.to_string())?;
     let lines: Vec<&str> = message.lines().filter(|l| !l.starts_with('#')).collect();
-    Ok(Some(lines.join("\n").trim().to_string()))
+    Ok(Some(Operation::Merge {
+        message: lines.join("\n").trim().to_string(),
+    }))
+}
+
+pub fn position(repo: &Path) -> Position {
+    Position {
+        branch: git::run(repo, &["symbolic-ref", "--quiet", "HEAD"])
+            .ok()
+            .map(|name| name.trim().trim_start_matches("refs/heads/").to_string()),
+        head: git::run(repo, &["rev-parse", "--verify", "--quiet", "HEAD"])
+            .ok()
+            .map(|hash| hash.trim().to_string()),
+    }
 }
 
 pub fn load(path: &Path, limit: usize) -> Result<Repo, String> {
@@ -209,18 +231,14 @@ pub fn load(path: &Path, limit: usize) -> Result<Repo, String> {
     let root = root.trim_end_matches(['\r', '\n']);
     let repo = Path::new(root);
 
-    let head = git::run(repo, &["rev-parse", "--verify", "--quiet", "HEAD"])
-        .ok()
-        .map(|hash| hash.trim().to_string());
+    let Position { branch, head } = position(repo);
     let mut commits = load_commits(repo, head.is_some(), limit + 1)?;
     let has_more = commits.len() > limit;
     commits.truncate(limit);
 
     let mut loaded = Repo {
         path: root.to_string(),
-        branch: git::run(repo, &["symbolic-ref", "--quiet", "HEAD"])
-            .ok()
-            .map(|name| name.trim().trim_start_matches("refs/heads/").to_string()),
+        branch,
         head,
         commits,
         has_more,
@@ -236,14 +254,14 @@ pub fn load(path: &Path, limit: usize) -> Result<Repo, String> {
             repo,
             &["status", "--porcelain=v2", "-z", "--untracked-files=all"],
         )?),
-        merge_message: load_merge_message(repo)?,
+        operation: load_operation(repo)?,
     };
     load_refs(repo, &mut loaded)?;
     Ok(loaded)
 }
 
 pub fn commit_details(repo: &Path, hash: &str) -> Result<CommitDetails, String> {
-    reject_option(hash)?;
+    git::reject_option(hash)?;
     let info = git::run(
         repo,
         &[
@@ -284,14 +302,17 @@ pub fn commit_details(repo: &Path, hash: &str) -> Result<CommitDetails, String> 
     })
 }
 
-pub fn file_diff(
+pub fn raw_diff(
     repo: &Path,
     source: &DiffSource,
     path: &str,
     original_path: Option<&str>,
-) -> Result<Diff, String> {
+) -> Result<String, String> {
     let format = [
         "--patch",
+        "--unified=3",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
         "--no-color",
         "--no-ext-diff",
         "--no-textconv",
@@ -299,7 +320,7 @@ pub fn file_diff(
     ];
     let mut args = match source {
         DiffSource::Commit { hash } => {
-            reject_option(hash)?;
+            git::reject_option(hash)?;
             vec![
                 "show",
                 "--format=",
@@ -311,17 +332,25 @@ pub fn file_diff(
         DiffSource::Staged => vec!["diff", "--cached"],
         DiffSource::Unstaged => vec!["diff"],
         DiffSource::Untracked => vec!["diff", "--no-index"],
-        DiffSource::Conflicted => vec!["diff", "--ours"],
     };
     args.extend(format);
     args.push("--");
     if let DiffSource::Untracked = source {
         args.extend(["/dev/null", path]);
-        return git::run_no_index_diff(repo, &args).map(|patch| diff::parse(&patch));
+        return git::run_no_index_diff(repo, &args);
     }
     args.extend(original_path);
     args.push(path);
-    git::run(repo, &args).map(|patch| diff::parse(&patch))
+    git::run(repo, &args)
+}
+
+pub fn file_diff(
+    repo: &Path,
+    source: &DiffSource,
+    path: &str,
+    original_path: Option<&str>,
+) -> Result<Diff, String> {
+    raw_diff(repo, source, path, original_path).map(|patch| diff::parse(&patch))
 }
 
 pub fn stage(repo: &Path, paths: &[String]) -> Result<(), String> {
@@ -353,10 +382,10 @@ pub fn commit(repo: &Path, message: &str) -> Result<(), String> {
 }
 
 pub fn create_branch(repo: &Path, name: &str, start: Option<&str>) -> Result<(), String> {
-    reject_option(name)?;
+    git::reject_option(name)?;
     let mut args = vec!["switch", "--no-track", "-c", name];
     if let Some(start) = start {
-        reject_option(start)?;
+        git::reject_option(start)?;
         args.push(start);
     }
     git::run(repo, &args)?;
@@ -364,19 +393,19 @@ pub fn create_branch(repo: &Path, name: &str, start: Option<&str>) -> Result<(),
 }
 
 pub fn switch_branch(repo: &Path, name: &str) -> Result<(), String> {
-    reject_option(name)?;
+    git::reject_option(name)?;
     git::run(repo, &["switch", "--no-guess", name])?;
     Ok(())
 }
 
 pub fn track_branch(repo: &Path, remote_branch: &str) -> Result<(), String> {
-    reject_option(remote_branch)?;
+    git::reject_option(remote_branch)?;
     git::run(repo, &["switch", "--track", remote_branch])?;
     Ok(())
 }
 
 pub fn merge(repo: &Path, name: &str) -> Result<(), String> {
-    reject_option(name)?;
+    git::reject_option(name)?;
     git::run(repo, &["merge", "--no-edit", name])?;
     Ok(())
 }

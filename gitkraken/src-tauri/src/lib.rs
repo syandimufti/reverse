@@ -1,9 +1,13 @@
 mod commands;
+pub mod conflict;
 pub mod diff;
 mod git;
 mod graph;
+pub mod patch;
+pub mod rebase;
 pub mod repo;
 pub mod status;
+pub mod undo;
 
 pub fn run() {
     tauri::Builder::default()
@@ -23,6 +27,17 @@ pub fn run() {
             commands::fetch,
             commands::pull,
             commands::push,
+            commands::load_conflict,
+            commands::save_conflict,
+            commands::take_side,
+            commands::apply_lines,
+            commands::plan_rebase,
+            commands::start_rebase,
+            commands::rebase_onto,
+            commands::continue_rebase,
+            commands::skip_rebase,
+            commands::abort_rebase,
+            commands::undo,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start gitgraph");

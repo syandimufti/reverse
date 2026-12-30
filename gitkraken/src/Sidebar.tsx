@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import * as api from "./api";
 import type { Ref, Repo } from "./api";
 import type { RunAction } from "./App";
+import { branchDragProps, type BranchDrop } from "./dragBranch";
 
 type SectionProps = { title: string; count: number; children: ReactNode };
 
@@ -22,9 +23,10 @@ type Props = {
   selected: string | null;
   run: RunAction;
   onSelect: (hash: string) => void;
+  onDropBranch: (drop: BranchDrop) => void;
 };
 
-export function Sidebar({ repo, busy, selected, run, onSelect }: Props) {
+export function Sidebar({ repo, busy, selected, run, onSelect, onDropBranch }: Props) {
   const [filter, setFilter] = useState("");
   const matches = (ref: Ref) => ref.name.toLowerCase().includes(filter.toLowerCase());
   const branches = repo.branches.filter(matches);
@@ -32,15 +34,26 @@ export function Sidebar({ repo, busy, selected, run, onSelect }: Props) {
   const tags = repo.tags.filter(matches);
   const stashes = repo.stashes.filter(matches);
 
-  const mergeButton = (name: string) =>
+  const combineButtons = (name: string) =>
     repo.branch && (
-      <button
-        disabled={busy}
-        title={`Merge ${name} into ${repo.branch}`}
-        onClick={() => run(`Merging ${name}`, () => api.merge(repo.path, name))}
-      >
-        Merge
-      </button>
+      <>
+        <button
+          disabled={busy}
+          title={`Merge ${name} into ${repo.branch}`}
+          onClick={() => run(`Merging ${name}`, () => api.merge(repo.path, name), "move")}
+        >
+          Merge
+        </button>
+        <button
+          disabled={busy}
+          title={`Rebase ${repo.branch} onto ${name}`}
+          onClick={() =>
+            run(`Rebasing onto ${name}`, () => api.rebaseOnto(repo.path, name), "move")
+          }
+        >
+          Rebase
+        </button>
+      </>
     );
 
   const refButton = (ref: Ref) => (
@@ -65,7 +78,11 @@ export function Sidebar({ repo, busy, selected, run, onSelect }: Props) {
       />
       <Section title="Branches" count={branches.length}>
         {branches.map((branch) => (
-          <li key={branch.name} className={branch.name === repo.branch ? "current" : undefined}>
+          <li
+            key={branch.name}
+            className={branch.name === repo.branch ? "current" : undefined}
+            {...branchDragProps(branch.name, onDropBranch)}
+          >
             {refButton(branch)}
             {branch.track && <em>{branch.track}</em>}
             {branch.name !== repo.branch && (
@@ -73,12 +90,12 @@ export function Sidebar({ repo, busy, selected, run, onSelect }: Props) {
                 <button
                   disabled={busy}
                   onClick={() =>
-                    run(`Switching to ${branch.name}`, () => api.switchBranch(repo.path, branch.name))
+                    run(`Switching to ${branch.name}`, () => api.switchBranch(repo.path, branch.name), "switch")
                   }
                 >
                   Switch
                 </button>
-                {mergeButton(branch.name)}
+                {combineButtons(branch.name)}
               </span>
             )}
           </li>
@@ -86,19 +103,19 @@ export function Sidebar({ repo, busy, selected, run, onSelect }: Props) {
       </Section>
       <Section title="Remotes" count={remoteBranches.length}>
         {remoteBranches.map((branch) => (
-          <li key={branch.name}>
+          <li key={branch.name} {...branchDragProps(branch.name, onDropBranch)}>
             {refButton(branch)}
             <span className="row-actions">
               <button
                 disabled={busy}
                 title={`Create a local branch that tracks ${branch.name}`}
                 onClick={() =>
-                  run(`Checking out ${branch.name}`, () => api.trackBranch(repo.path, branch.name))
+                  run(`Checking out ${branch.name}`, () => api.trackBranch(repo.path, branch.name), "createBranch")
                 }
               >
                 Track
               </button>
-              {mergeButton(branch.name)}
+              {combineButtons(branch.name)}
             </span>
           </li>
         ))}

@@ -14,7 +14,9 @@ export function NewBranchDialog({ repo, start, run, onClose }: Props) {
   const create = (event: FormEvent) => {
     event.preventDefault();
     onClose();
-    void run(`Creating ${name}`, () => api.createBranch(repo.path, name.trim(), start));
+    // Before the first commit there is no position to return to.
+    const undoKind = repo.head ? "createBranch" : undefined;
+    void run(`Creating ${name}`, () => api.createBranch(repo.path, name.trim(), start), undoKind);
   };
 
   return (

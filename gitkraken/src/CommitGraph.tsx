@@ -1,6 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import type { Commit, Edge, Repo } from "./api";
+import { branchDragProps, type BranchDrop } from "./dragBranch";
 
 const ROW_HEIGHT = 30;
 const LANE_WIDTH = 16;
@@ -55,9 +56,10 @@ type Props = {
   busy: boolean;
   onSelect: (hash: string | null) => void;
   onLoadMore: () => void;
+  onDropBranch: (drop: BranchDrop) => void;
 };
 
-export function CommitGraph({ repo, selected, busy, onSelect, onLoadMore }: Props) {
+export function CommitGraph({ repo, selected, busy, onSelect, onLoadMore, onDropBranch }: Props) {
   const { commits, status } = repo;
   const scroller = useRef<HTMLDivElement>(null);
   const labels = useMemo(() => labelsByCommit(repo), [repo]);
@@ -133,7 +135,13 @@ export function CommitGraph({ repo, selected, busy, onSelect, onLoadMore }: Prop
               >
                 <span className="labels" title={commitLabels.map((label) => label.name).join("\n")}>
                   {commitLabels.slice(0, 1).map((label) => (
-                    <span key={label.name} className={`label ${label.kind}`}>
+                    <span
+                      key={label.name}
+                      className={`label ${label.kind}`}
+                      {...(label.kind !== "tag" &&
+                        label.name !== "HEAD" &&
+                        branchDragProps(label.name, onDropBranch))}
+                    >
                       {label.name}
                     </span>
                   ))}
