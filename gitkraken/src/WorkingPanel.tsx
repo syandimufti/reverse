@@ -14,6 +14,8 @@ type Props = {
   onMessage: (message: string) => void;
 };
 
+const OPERATION_NAMES = { rebase: "Rebase", cherryPick: "Cherry pick", revert: "Revert" };
+
 // A staged rename has to be unstaged through both of its paths.
 const pathsOf = (files: FileChange[]) =>
   files.flatMap((file) => (file.originalPath ? [file.originalPath, file.path] : [file.path]));
@@ -49,7 +51,7 @@ export function WorkingPanel({
   };
   const abortMerge = async () => {
     onOpenFile(null);
-    if (await run("Aborting merge", () => api.abortMerge(repo.path))) onMessage("");
+    if (await run("Aborting merge", () => api.abortOperation(repo.path))) onMessage("");
   };
 
   const openedPathIn = (...kinds: OpenedFile["source"]["kind"][]) =>
@@ -77,33 +79,37 @@ export function WorkingPanel({
           </p>
         </div>
       )}
-      {operation?.kind === "rebase" && (
+      {operation && operation.kind !== "merge" && (
         <div className="merge-banner">
           <p>
+            {OPERATION_NAMES[operation.kind]} stopped.{" "}
             {conflicted.length > 0
-              ? "Rebase stopped. Open each conflict to resolve it. Here, “current” is the branch you are rebasing onto and “incoming” is your commit."
-              : "Rebase stopped. Continue to finish it."}
+              ? "Open each conflict to resolve it."
+              : "Continue to finish it, or skip the commit if nothing is left of it."}
+            {operation.kind === "rebase" &&
+              conflicted.length > 0 &&
+              " Here, “current” is the branch you are rebasing onto and “incoming” is your commit."}
           </p>
           <div className="commit-actions">
             <button
               className="primary"
               disabled={busy || conflicted.length > 0}
-              onClick={() => run("Continuing rebase", () => api.continueRebase(repo.path))}
+              onClick={() => run("Continuing", () => api.continueOperation(repo.path))}
             >
               Continue
             </button>
             <button
               disabled={busy}
               title="Leave out the commit that caused the stop"
-              onClick={() => run("Skipping commit", () => api.skipRebase(repo.path))}
+              onClick={() => run("Skipping commit", () => api.skipOperation(repo.path))}
             >
               Skip commit
             </button>
             <button
               disabled={busy}
-              onClick={() => run("Aborting rebase", () => api.abortRebase(repo.path))}
+              onClick={() => run("Aborting", () => api.abortOperation(repo.path))}
             >
-              Abort rebase
+              Abort
             </button>
           </div>
         </div>
@@ -147,7 +153,7 @@ export function WorkingPanel({
           action={{ label: "Unstage", disabled: busy, onClick: (file) => unstage([file]) }}
         />
       </div>
-      {operation?.kind !== "rebase" && (
+      {(operation === null || operation.kind === "merge") && (
         <form className="commit-form" onSubmit={commit}>
           <textarea
             aria-label="Commit message"
@@ -162,7 +168,7 @@ export function WorkingPanel({
               busy ||
               !message.trim() ||
               conflicted.length > 0 ||
-              (staged.length === 0 && operation?.kind !== "merge")
+              (staged.length === 0 && operation === null)
             }
           >
             {`Commit to ${repo.branch ?? "detached HEAD"}`}

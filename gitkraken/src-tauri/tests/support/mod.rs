@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use gitgraph_lib::repo;
+use gitgraph_lib::repo::{self, LoadOptions};
 use tempfile::TempDir;
 
 pub struct Sandbox {
@@ -55,7 +55,16 @@ impl Sandbox {
         repo::commit(&self.root, &format!("add {name}")).unwrap();
     }
 
+    pub fn load_with(&self, limit: usize, solo: &[&str], pinned: Option<&str>) -> repo::Repo {
+        let options = LoadOptions {
+            limit,
+            solo: solo.iter().map(|name| name.to_string()).collect(),
+            pinned: pinned.map(str::to_string),
+        };
+        repo::load(&self.root, &options).unwrap()
+    }
+
     pub fn load(&self) -> repo::Repo {
-        repo::load(&self.root, 100).unwrap()
+        self.load_with(100, &[], None)
     }
 }

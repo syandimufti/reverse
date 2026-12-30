@@ -1,12 +1,16 @@
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import * as api from "./api";
+import type { Column } from "./CommitGraph";
 import { RepoView } from "./RepoView";
 import { TabBar } from "./TabBar";
+import { useStored } from "./useStored";
 import { Welcome } from "./Welcome";
 
 const RECENT_KEY = "recentRepos";
 const TABS_KEY = "openTabs";
+const ZOOM_LEVELS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
 
 type Tabs = { paths: string[]; active: string | null };
 
@@ -44,6 +48,9 @@ export function App() {
   const [tabs, setTabs] = useState(readTabs);
   // Restored tabs load only when they are first shown.
   const [visited, setVisited] = useState<ReadonlySet<string | null>>(() => new Set([tabs.active]));
+  const [columns, setColumns] = useStored<Column[]>("columns", []);
+  const [sidebarOpen, setSidebarOpen] = useStored("sidebarOpen", true);
+  const [zoom, setZoom] = useStored("zoom", 100);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,6 +79,26 @@ export function App() {
     const path = await open({ directory: true, title: "Open a Git repository" });
     if (path) await openPath(path);
   };
+
+  useEffect(() => {
+    void getCurrentWebview().setZoom(zoom / 100);
+  }, [zoom]);
+
+  const stepZoom = (step: 1 | -1) =>
+    setZoom(ZOOM_LEVELS[ZOOM_LEVELS.indexOf(zoom) + step] ?? zoom);
+
+  useEffect(() => {
+    const onZoomKey = (event: KeyboardEvent) => {
+      if (!event.metaKey && !event.ctrlKey) return;
+      if (event.key === "=" || event.key === "+") stepZoom(1);
+      else if (event.key === "-") stepZoom(-1);
+      else if (event.key === "0") setZoom(100);
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onZoomKey);
+    return () => window.removeEventListener("keydown", onZoomKey);
+  });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -109,7 +136,13 @@ export function App() {
               key={path}
               path={path}
               active={path === tabs.active}
-              onOpenAnother={chooseFolder}
+              recent={readRecent()}
+              columns={columns}
+              sidebarOpen={sidebarOpen}
+              onColumns={setColumns}
+              onSidebar={setSidebarOpen}
+              onChoose={chooseFolder}
+              onOpen={openPath}
               onClose={() => update(closeTab(tabs, path))}
             />
           ))}
@@ -117,6 +150,17 @@ export function App() {
           <Welcome recent={readRecent()} busy={opening} onChoose={chooseFolder} onOpen={openPath} />
         )}
       </div>
+      <footer className="status-bar">
+        <button className="plain" aria-label="Zoom out" title="Zoom out" onClick={() => stepZoom(-1)}>
+          −
+        </button>
+        <button className="plain" title="Reset zoom" onClick={() => setZoom(100)}>
+          {zoom}%
+        </button>
+        <button className="plain" aria-label="Zoom in" title="Zoom in" onClick={() => stepZoom(1)}>
+          +
+        </button>
+      </footer>
     </>
   );
 }

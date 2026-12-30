@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -7,6 +8,9 @@ use crate::git;
 use crate::graph::{Layout, Row};
 use crate::status::{self, FileChange, Status};
 use crate::undo::Position;
+use crate::worktree::{self, Worktree};
+
+const PREVIEW_LENGTH: usize = 160;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,7 +19,11 @@ pub struct Commit {
     pub parents: Vec<String>,
     pub author: String,
     pub timestamp: i64,
+    pub email: String,
     pub subject: String,
+    /// The start of the message body, on one line.
+    pub preview: String,
+    pub is_stash: bool,
     pub graph: Row,
 }
 
@@ -35,11 +43,31 @@ pub struct Ref {
     pub hash: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stash {
+    pub name: String,
+    pub hash: String,
+    pub parents: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadOptions {
+    pub limit: usize,
+    /// Full names of the only refs to show. Shows everything when none of them exists.
+    pub solo: Vec<String>,
+    /// Full name of the ref that keeps the leftmost lane.
+    pub pinned: Option<String>,
+}
+
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum Operation {
     Merge { message: String },
     Rebase { branch: String },
+    CherryPick,
+    Revert,
 }
 
 #[derive(Debug, Serialize)]
@@ -56,9 +84,10 @@ pub struct Repo {
     pub remotes: Vec<String>,
     pub remote_branches: Vec<Ref>,
     pub tags: Vec<Ref>,
-    pub stashes: Vec<Ref>,
+    pub stashes: Vec<Stash>,
+    pub worktrees: Vec<Worktree>,
     pub status: Status,
-    /// Present while a merge or rebase waits to be finished.
+    /// Present while a merge, rebase, cherry-pick or revert waits to be finished.
     pub operation: Option<Operation>,
 }
 
@@ -70,6 +99,9 @@ pub struct CommitDetails {
     pub author: String,
     pub email: String,
     pub timestamp: i64,
+    pub committer: String,
+    pub committer_email: String,
+    pub commit_timestamp: i64,
     pub message: String,
     pub files: Vec<FileChange>,
 }
@@ -83,6 +115,22 @@ pub enum DiffSource {
     Untracked,
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffOptions {
+    pub ignore_whitespace: bool,
+    pub whole_file: bool,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PullMode {
+    /// Follows the user's git configuration.
+    Configured,
+    FastForwardOnly,
+    Rebase,
+}
+
 fn split_hashes(field: &str) -> Vec<String> {
     field.split_whitespace().map(str::to_string).collect()
 }
@@ -93,43 +141,97 @@ fn parse_timestamp(field: &str) -> Result<i64, String> {
         .map_err(|_| format!("unexpected commit date from git: {field}"))
 }
 
-fn load_commits(repo: &Path, has_head: bool, limit: usize) -> Result<Vec<Commit>, String> {
-    let count = format!("--max-count={limit}");
+fn preview(body: &str) -> String {
+    let words: Vec<&str> = body.split_whitespace().take(PREVIEW_LENGTH).collect();
+    words.join(" ").chars().take(PREVIEW_LENGTH).collect()
+}
+
+fn load_commits(repo: &Path, loaded: &mut Repo, options: &LoadOptions) -> Result<(), String> {
+    let mut tips = HashMap::new();
+    for branch in &loaded.branches {
+        tips.insert(format!("refs/heads/{}", branch.name), branch.hash.as_str());
+    }
+    for branch in &loaded.remote_branches {
+        tips.insert(
+            format!("refs/remotes/{}", branch.name),
+            branch.hash.as_str(),
+        );
+    }
+    for tag in &loaded.tags {
+        tips.insert(format!("refs/tags/{}", tag.name), tag.hash.as_str());
+    }
+
+    let count = format!("--max-count={}", options.limit + 1);
     let mut args = vec![
         "log",
         "-z",
         "--date-order",
         "--no-show-signature",
-        "--format=%H%x1f%P%x1f%an%x1f%at%x1f%s",
+        "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s%x1f%b",
         &count,
-        "--branches",
-        "--remotes",
-        "--tags",
     ];
-    if has_head {
-        args.push("HEAD");
+    let solo: Vec<&str> = options
+        .solo
+        .iter()
+        .filter_map(|name| tips.get(name).copied())
+        .collect();
+    if solo.is_empty() {
+        args.extend(["--branches", "--remotes", "--tags"]);
+        args.extend(loaded.stashes.iter().map(|stash| stash.hash.as_str()));
+        args.extend(loaded.head.as_deref());
+    } else {
+        args.extend(solo);
     }
     args.push("--");
 
+    let stashes: HashSet<&str> = loaded.stashes.iter().map(|s| s.hash.as_str()).collect();
+    // git keeps a stash's index and untracked files in extra parent commits.
+    let helpers: HashSet<&str> = loaded
+        .stashes
+        .iter()
+        .flat_map(|stash| stash.parents.iter().skip(1))
+        .map(String::as_str)
+        .collect();
+
     let mut layout = Layout::default();
-    git::run(repo, &args)?
-        .split_terminator('\0')
-        .map(|record| {
-            let fields: Vec<&str> = record.splitn(5, '\x1f').collect();
-            let [hash, parents, author, timestamp, subject] = fields[..] else {
-                return Err(format!("unexpected log record from git: {record}"));
-            };
-            let parents = split_hashes(parents);
-            Ok(Commit {
-                graph: layout.place(hash, &parents),
-                hash: hash.to_string(),
-                parents,
-                author: author.to_string(),
-                timestamp: parse_timestamp(timestamp)?,
-                subject: subject.to_string(),
-            })
-        })
-        .collect()
+    if let Some(hash) = options.pinned.as_ref().and_then(|name| tips.get(name)) {
+        layout.pin(hash);
+    }
+    let output = git::run(repo, &args)?;
+    let mut commits: Vec<Commit> = Vec::new();
+    for (index, record) in output.split_terminator('\0').enumerate() {
+        if index == options.limit {
+            loaded.has_more = true;
+            break;
+        }
+        let fields: Vec<&str> = record.splitn(7, '\x1f').collect();
+        let [hash, parents, author, email, timestamp, subject, body] = fields[..] else {
+            return Err(format!("unexpected log record from git: {record}"));
+        };
+        if helpers.contains(hash) {
+            continue;
+        }
+        let is_stash = stashes.contains(hash);
+        let mut parents = split_hashes(parents);
+        if is_stash {
+            parents.truncate(1);
+        }
+        let previous = commits.last_mut().map(|commit| &mut commit.graph);
+        let graph = layout.place(hash, &parents, previous);
+        commits.push(Commit {
+            graph,
+            hash: hash.to_string(),
+            parents,
+            author: author.to_string(),
+            email: email.to_string(),
+            timestamp: parse_timestamp(timestamp)?,
+            subject: subject.to_string(),
+            preview: preview(body),
+            is_stash,
+        });
+    }
+    loaded.commits = commits;
+    Ok(())
 }
 
 fn load_refs(repo: &Path, loaded: &mut Repo) -> Result<(), String> {
@@ -173,7 +275,7 @@ fn load_refs(repo: &Path, loaded: &mut Repo) -> Result<(), String> {
     Ok(())
 }
 
-pub fn load_stashes(repo: &Path) -> Result<Vec<Ref>, String> {
+pub fn load_stashes(repo: &Path) -> Result<Vec<Stash>, String> {
     let output = git::run(
         repo,
         &[
@@ -181,20 +283,25 @@ pub fn load_stashes(repo: &Path) -> Result<Vec<Ref>, String> {
             "list",
             "-z",
             "--no-show-signature",
-            "--format=%H%x1f%gs",
+            "--format=%H%x1f%P%x1f%gs",
         ],
     )?;
-    Ok(output
-        .split_terminator('\0')
-        .filter_map(|record| record.split_once('\x1f'))
-        .map(|(hash, name)| Ref {
+    let mut stashes = Vec::new();
+    for record in output.split_terminator('\0') {
+        let fields: Vec<&str> = record.splitn(3, '\x1f').collect();
+        let [hash, parents, name] = fields[..] else {
+            return Err(format!("unexpected stash from git: {record}"));
+        };
+        stashes.push(Stash {
             name: name.to_string(),
             hash: hash.to_string(),
-        })
-        .collect())
+            parents: split_hashes(parents),
+        });
+    }
+    Ok(stashes)
 }
 
-fn load_operation(repo: &Path) -> Result<Option<Operation>, String> {
+pub fn load_operation(repo: &Path) -> Result<Option<Operation>, String> {
     for state in ["rebase-merge", "rebase-apply"] {
         let folder = git::run(repo, &["rev-parse", "--git-path", state])?;
         let head_name = repo.join(folder.trim_end()).join("head-name");
@@ -202,6 +309,14 @@ fn load_operation(repo: &Path) -> Result<Option<Operation>, String> {
             return Ok(Some(Operation::Rebase {
                 branch: name.trim().trim_start_matches("refs/heads/").to_string(),
             }));
+        }
+    }
+    for (name, operation) in [
+        ("CHERRY_PICK_HEAD", Operation::CherryPick),
+        ("REVERT_HEAD", Operation::Revert),
+    ] {
+        if git::run(repo, &["rev-parse", "--verify", "--quiet", name]).is_ok() {
+            return Ok(Some(operation));
         }
     }
     if git::run(repo, &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).is_err() {
@@ -232,21 +347,16 @@ pub fn find_root(path: &Path) -> Result<String, String> {
     Ok(root.trim_end_matches(['\r', '\n']).to_string())
 }
 
-pub fn load(path: &Path, limit: usize) -> Result<Repo, String> {
+pub fn load(path: &Path, options: &LoadOptions) -> Result<Repo, String> {
     let root = find_root(path)?;
     let repo = Path::new(&root);
-
     let Position { branch, head } = position(repo);
-    let mut commits = load_commits(repo, head.is_some(), limit + 1)?;
-    let has_more = commits.len() > limit;
-    commits.truncate(limit);
-
     let mut loaded = Repo {
         path: root.clone(),
         branch,
         head,
-        commits,
-        has_more,
+        commits: Vec::new(),
+        has_more: false,
         branches: Vec::new(),
         remotes: git::run(repo, &["remote"])?
             .lines()
@@ -255,6 +365,7 @@ pub fn load(path: &Path, limit: usize) -> Result<Repo, String> {
         remote_branches: Vec::new(),
         tags: Vec::new(),
         stashes: load_stashes(repo)?,
+        worktrees: worktree::list(repo)?,
         status: status::parse_status(&git::run(
             repo,
             &["status", "--porcelain=v2", "-z", "--untracked-files=all"],
@@ -262,6 +373,7 @@ pub fn load(path: &Path, limit: usize) -> Result<Repo, String> {
         operation: load_operation(repo)?,
     };
     load_refs(repo, &mut loaded)?;
+    load_commits(repo, &mut loaded, options)?;
     Ok(loaded)
 }
 
@@ -273,13 +385,23 @@ pub fn commit_details(repo: &Path, hash: &str) -> Result<CommitDetails, String> 
             "show",
             "-s",
             "--no-show-signature",
-            "--format=%P%x1f%an%x1f%ae%x1f%at%x1f%B",
+            "--format=%P%x1f%an%x1f%ae%x1f%at%x1f%cn%x1f%ce%x1f%ct%x1f%B",
             hash,
             "--",
         ],
     )?;
-    let fields: Vec<&str> = info.splitn(5, '\x1f').collect();
-    let [parents, author, email, timestamp, message] = fields[..] else {
+    let fields: Vec<&str> = info.splitn(8, '\x1f').collect();
+    let [
+        parents,
+        author,
+        email,
+        timestamp,
+        committer,
+        committer_email,
+        commit_timestamp,
+        message,
+    ] = fields[..]
+    else {
         return Err(format!("unexpected commit from git: {info}"));
     };
     let files = git::run(
@@ -302,6 +424,9 @@ pub fn commit_details(repo: &Path, hash: &str) -> Result<CommitDetails, String> 
         author: author.to_string(),
         email: email.to_string(),
         timestamp: parse_timestamp(timestamp)?,
+        committer: committer.to_string(),
+        committer_email: committer_email.to_string(),
+        commit_timestamp: parse_timestamp(commit_timestamp)?,
         message: message.trim_end().to_string(),
         files: status::parse_name_status(&files),
     })
@@ -312,6 +437,7 @@ pub fn raw_diff(
     source: &DiffSource,
     path: &str,
     original_path: Option<&str>,
+    options: &DiffOptions,
 ) -> Result<String, String> {
     let format = [
         "--patch",
@@ -339,6 +465,12 @@ pub fn raw_diff(
         DiffSource::Untracked => vec!["diff", "--no-index"],
     };
     args.extend(format);
+    if options.whole_file {
+        args.push("--unified=1000000");
+    }
+    if options.ignore_whitespace {
+        args.push("--ignore-all-space");
+    }
     args.push("--");
     if let DiffSource::Untracked = source {
         args.extend(["/dev/null", path]);
@@ -354,8 +486,9 @@ pub fn file_diff(
     source: &DiffSource,
     path: &str,
     original_path: Option<&str>,
+    options: &DiffOptions,
 ) -> Result<Diff, String> {
-    raw_diff(repo, source, path, original_path).map(|patch| diff::parse(&patch))
+    raw_diff(repo, source, path, original_path, options).map(|patch| diff::parse(&patch))
 }
 
 pub fn stage(repo: &Path, paths: &[String]) -> Result<(), String> {
@@ -415,9 +548,14 @@ pub fn merge(repo: &Path, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn abort_merge(repo: &Path) -> Result<(), String> {
-    git::run(repo, &["merge", "--abort"])?;
-    Ok(())
+/// Splits `origin/feature/x` into the remote and its branch. Remote names may contain slashes.
+pub fn split_remote_branch(repo: &Path, name: &str) -> Result<(String, String), String> {
+    git::run(repo, &["remote"])?
+        .lines()
+        .filter_map(|remote| Some((remote, name.strip_prefix(remote)?.strip_prefix('/')?)))
+        .max_by_key(|(remote, _)| remote.len())
+        .map(|(remote, branch)| (remote.to_string(), branch.to_string()))
+        .ok_or_else(|| format!("{name} does not belong to a remote."))
 }
 
 pub fn fetch(repo: &Path) -> Result<(), String> {
@@ -425,8 +563,13 @@ pub fn fetch(repo: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn pull(repo: &Path) -> Result<(), String> {
-    git::run(repo, &["pull", "--no-edit"])?;
+pub fn pull(repo: &Path, mode: PullMode) -> Result<(), String> {
+    let option = match mode {
+        PullMode::Configured => "--no-edit",
+        PullMode::FastForwardOnly => "--ff-only",
+        PullMode::Rebase => "--rebase",
+    };
+    git::run(repo, &["pull", option])?;
     Ok(())
 }
 

@@ -1,6 +1,5 @@
 import type { FileChange } from "./api";
 
-const MAX_FILES = 500;
 const STATUS_NAMES: Record<string, string> = {
   A: "Added",
   C: "Copied",
@@ -12,6 +11,29 @@ const STATUS_NAMES: Record<string, string> = {
   "?": "Untracked",
 };
 
+type FileButtonProps = {
+  file: FileChange;
+  name: string;
+  isOpened: boolean;
+  onOpen: (file: FileChange) => void;
+};
+
+export function FileButton({ file, name, isOpened, onOpen }: FileButtonProps) {
+  return (
+    <button
+      className="file"
+      aria-pressed={isOpened}
+      title={file.originalPath ? `${file.originalPath} → ${file.path}` : file.path}
+      onClick={() => onOpen(file)}
+    >
+      <span className={`status status-${file.status}`} title={STATUS_NAMES[file.status]}>
+        {file.status}
+      </span>
+      <bdi>{name}</bdi>
+    </button>
+  );
+}
+
 type Props = {
   files: FileChange[];
   openedPath: string | undefined;
@@ -22,19 +44,14 @@ type Props = {
 export function FileList({ files, openedPath, onOpen, action }: Props) {
   return (
     <ul className="files">
-      {files.slice(0, MAX_FILES).map((file) => (
+      {files.map((file) => (
         <li key={file.path}>
-          <button
-            className="file"
-            aria-pressed={file.path === openedPath}
-            title={file.originalPath ? `${file.originalPath} → ${file.path}` : file.path}
-            onClick={() => onOpen(file)}
-          >
-            <span className={`status status-${file.status}`} title={STATUS_NAMES[file.status]}>
-              {file.status}
-            </span>
-            <bdi>{file.path}</bdi>
-          </button>
+          <FileButton
+            file={file}
+            name={file.path}
+            isOpened={file.path === openedPath}
+            onOpen={onOpen}
+          />
           {action && (
             <button disabled={action.disabled} onClick={() => action.onClick(file)}>
               {action.label}
@@ -42,7 +59,6 @@ export function FileList({ files, openedPath, onOpen, action }: Props) {
           )}
         </li>
       ))}
-      {files.length > MAX_FILES && <li className="muted">and {files.length - MAX_FILES} more files</li>}
     </ul>
   );
 }

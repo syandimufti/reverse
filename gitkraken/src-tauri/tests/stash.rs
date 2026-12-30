@@ -1,6 +1,6 @@
 mod support;
 
-use gitgraph_lib::repo::{self, DiffSource};
+use gitgraph_lib::repo::{self, DiffOptions, DiffSource};
 use gitgraph_lib::{conflict, stash};
 use support::Sandbox;
 
@@ -23,7 +23,8 @@ fn stash_with_untracked_files_round_trips() {
     let loaded = sandbox.load();
     assert!(loaded.status.unstaged.is_empty() && !exists(&sandbox, "new [1].txt"));
     assert_eq!(loaded.stashes[0].name, "On main: -later");
-    assert_eq!(loaded.commits.len(), 1);
+    assert_eq!(loaded.commits.len(), 2);
+    assert!(loaded.commits[0].is_stash && loaded.commits[0].parents.len() == 1);
 
     let details = repo::commit_details(&sandbox.root, &loaded.stashes[0].hash).unwrap();
     assert_eq!(details.files[0].path, "a.txt");
@@ -32,7 +33,14 @@ fn stash_with_untracked_files_round_trips() {
     let source = DiffSource::Commit {
         hash: untracked.hash,
     };
-    let diff = repo::file_diff(&sandbox.root, &source, "new [1].txt", None).unwrap();
+    let diff = repo::file_diff(
+        &sandbox.root,
+        &source,
+        "new [1].txt",
+        None,
+        &DiffOptions::default(),
+    )
+    .unwrap();
     assert_eq!(diff.hunks[0].lines[0].text, "untracked");
 
     stash::pop(&sandbox.root, &loaded.stashes[0].hash).unwrap();

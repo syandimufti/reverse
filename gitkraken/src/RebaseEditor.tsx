@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import * as api from "./api";
-import type { RebaseAction, RebasePlan, RebaseStep } from "./api";
+import type { RebaseAction, RebasePlan, RebaseRange, RebaseStep } from "./api";
 import type { RunAction } from "./RepoView";
 
 const ACTIONS: { value: RebaseAction; label: string }[] = [
@@ -12,13 +12,13 @@ const ACTIONS: { value: RebaseAction; label: string }[] = [
 
 type Props = {
   repoPath: string;
-  hash: string;
+  range: RebaseRange;
   busy: boolean;
   run: RunAction;
   onClose: () => void;
 };
 
-export function RebaseEditor({ repoPath, hash, busy, run, onClose }: Props) {
+export function RebaseEditor({ repoPath, range, busy, run, onClose }: Props) {
   const [plan, setPlan] = useState<RebasePlan | null>(null);
   const [steps, setSteps] = useState<RebaseStep[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -26,7 +26,7 @@ export function RebaseEditor({ repoPath, hash, busy, run, onClose }: Props) {
 
   useEffect(() => {
     let current = true;
-    api.planRebase(repoPath, hash).then(
+    api.planRebase(repoPath, range).then(
       (loaded) => {
         if (!current) return;
         setPlan(loaded);
@@ -37,7 +37,7 @@ export function RebaseEditor({ repoPath, hash, busy, run, onClose }: Props) {
     return () => {
       current = false;
     };
-  }, [repoPath, hash]);
+  }, [repoPath, range]);
 
   const change = (target: string, changes: Partial<RebaseStep>) =>
     setSteps(steps.map((step) => (step.hash === target ? { ...step, ...changes } : step)));
@@ -48,7 +48,7 @@ export function RebaseEditor({ repoPath, hash, busy, run, onClose }: Props) {
   };
   const start = async () => {
     onClose();
-    await run("Rebasing", () => api.startRebase(repoPath, hash, steps), "move");
+    await run("Rebasing", () => api.startRebase(repoPath, range, steps), "move");
   };
 
   const firstKept = steps.find((step) => step.action !== "drop");
@@ -68,12 +68,12 @@ export function RebaseEditor({ repoPath, hash, busy, run, onClose }: Props) {
   return (
     <div className="rebase-editor">
       <header className="center-header">
-        <strong>Rewrite commits</strong>
+        <strong>{range.kind === "onto" ? `Rebase onto ${range.name}` : "Rewrite commits"}</strong>
         <span className="muted">Oldest first</span>
         <button onClick={onClose}>Cancel</button>
         <button
           className="primary"
-          disabled={busy || !plan || unchanged || problem !== null}
+          disabled={busy || !plan || (range.kind === "from" && unchanged) || problem !== null}
           onClick={start}
         >
           Start rebase

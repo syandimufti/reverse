@@ -1,69 +1,122 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import type { Commit, Edge, Repo } from "./api";
+import { Avatar } from "./Avatar";
+import { showMenu } from "./contextMenu";
 import { branchDragProps, type BranchDrop } from "./dragBranch";
+import { Icon } from "./Icon";
+import type { Label } from "./labels";
 
-const ROW_HEIGHT = 30;
-const LANE_WIDTH = 16;
+const ROW_HEIGHT = 28;
+const LANE_WIDTH = 22;
+const CURVE = 9;
+const AVATAR_SIZE = 18;
+const LABEL_WIDTH = 190;
+const MIN_GRAPH_WIDTH = 110;
 const MAX_VISIBLE_LANES = 16;
-const COLORS = ["#5ad1b5", "#f2b04a", "#e8718d", "#6fa8f5", "#b58cf0", "#a5cc5b", "#f0895a", "#5cc3e6"];
+const COLORS = ["#23b5c4", "#2f7bff", "#a33be0", "#e0359a", "#e5354b", "#f07a2a", "#e3c12f", "#3fbf62"];
 
-type Label = { name: string; kind: "head" | "branch" | "remote" | "tag" };
+export const COLUMNS = { author: "Author", date: "Date", hash: "SHA" };
+export type Column = keyof typeof COLUMNS;
 
-const laneX = (lane: number) => LANE_WIDTH * (lane + 1);
+const COLUMN_WIDTHS: Record<Column, string> = { author: "130px", date: "150px", hash: "76px" };
+const AGES: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["year", 365],
+  ["month", 30],
+  ["week", 7],
+  ["day", 1],
+];
+
+const laneX = (lane: number) => LANE_WIDTH * (lane + 0.75);
 const colorOf = (index: number) => COLORS[index % COLORS.length];
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const ageFormat = new Intl.RelativeTimeFormat("en");
 
-function edgePath({ from, to }: Edge, y: number) {
-  const [x1, x2, bottom, middle] = [laneX(from), laneX(to), y + ROW_HEIGHT, y + ROW_HEIGHT / 2];
-  return from === to
-    ? `M${x1} ${y}V${bottom}`
-    : `M${x1} ${y}C${x1} ${middle} ${x2} ${middle} ${x2} ${bottom}`;
-}
-
-function labelsByCommit(repo: Repo) {
-  const labels = new Map<string, Label[]>();
-  const all: (Label & { hash: string })[] = [
-    ...repo.branches.map(({ name, hash }) => ({
-      name,
-      hash,
-      kind: name === repo.branch ? ("head" as const) : ("branch" as const),
-    })),
-    ...repo.remoteBranches.map(({ name, hash }) => ({ name, hash, kind: "remote" as const })),
-    ...repo.tags.map(({ name, hash }) => ({ name, hash, kind: "tag" as const })),
-  ];
-  if (!repo.branch && repo.head) all.unshift({ name: "HEAD", hash: repo.head, kind: "head" });
-  for (const { hash, ...label } of all) {
-    const existing = labels.get(hash);
-    if (existing) existing.push(label);
-    else labels.set(hash, [label]);
-  }
-  for (const list of labels.values()) list.sort((a, b) => Number(b.kind === "head") - Number(a.kind === "head"));
-  return labels;
+function edgePath({ from, via, to }: Edge, y: number) {
+  const [start, middle, end, bottom] = [laneX(from), laneX(via), laneX(to), y + ROW_HEIGHT];
+  const out = Math.sign(middle - start) * CURVE;
+  const back = Math.sign(end - middle) * CURVE;
+  let path = `M${start} ${y}`;
+  if (out) path += `H${middle - out}Q${middle} ${y} ${middle} ${y + CURVE}`;
+  if (!back) return `${path}V${bottom}`;
+  return `${path}V${bottom - CURVE}Q${middle} ${bottom} ${middle + back} ${bottom}H${end}`;
 }
 
 function laneCount(commits: Commit[]) {
   let highest = 0;
   for (const { graph } of commits) {
-    highest = Math.max(highest, graph.lane, ...graph.edges.map((edge) => edge.to));
+    highest = Math.max(highest, graph.lane, ...graph.edges.map((edge) => edge.via));
   }
   return Math.min(highest + 1, MAX_VISIBLE_LANES);
 }
 
+function ageOf(timestamp: number) {
+  const days = Math.floor((Date.now() / 1000 - timestamp) / 86400);
+  const age = AGES.find(([, length]) => days >= length);
+  return age ? ageFormat.format(-Math.floor(days / age[1]), age[0]) : null;
+}
+
+/** Marks the first commit of every older period: yesterday, a week ago, a month ago. */
+function ageMarkers(commits: Commit[]) {
+  const markers = new Map<string, string>();
+  let oldest = Infinity;
+  let last: string | null = null;
+  for (const { hash, timestamp } of commits) {
+    if (timestamp >= oldest) continue;
+    oldest = timestamp;
+    const age = ageOf(timestamp);
+    if (age && age !== last) markers.set(hash, age);
+    last = age;
+  }
+  return markers;
+}
+
+/** For each commit, the colors of the lines that lead from a stash down to its base. */
+function stashColors(commits: Commit[]) {
+  const colors = new Map<string, Set<number>>();
+  let open: { base: string; color: number }[] = [];
+  for (const { hash, parents, isStash, graph } of commits) {
+    open = open.filter((line) => line.base !== hash);
+    if (isStash) open.push({ base: parents[0], color: graph.color });
+    if (open.length > 0) colors.set(hash, new Set(open.map((line) => line.color)));
+  }
+  return colors;
+}
+
 type Props = {
   repo: Repo;
+  labels: Label[];
   selected: string | null;
   busy: boolean;
+  columns: Column[];
+  onColumns: (columns: Column[]) => void;
   onSelect: (hash: string | null) => void;
   onLoadMore: () => void;
   onDropBranch: (drop: BranchDrop) => void;
+  onMenu: (hash: string, labels: Label[]) => void;
 };
 
-export function CommitGraph({ repo, selected, busy, onSelect, onLoadMore, onDropBranch }: Props) {
+export function CommitGraph({
+  repo,
+  labels,
+  selected,
+  busy,
+  columns,
+  onColumns,
+  onSelect,
+  onLoadMore,
+  onDropBranch,
+  onMenu,
+}: Props) {
   const { commits, status } = repo;
   const scroller = useRef<HTMLDivElement>(null);
-  const labels = useMemo(() => labelsByCommit(repo), [repo]);
-  const graphWidth = useMemo(() => LANE_WIDTH * (laneCount(commits) + 1), [commits]);
+  const labelsByCommit = useMemo(() => Map.groupBy(labels, (label) => label.hash), [labels]);
+  const markers = useMemo(() => ageMarkers(commits), [commits]);
+  const dashed = useMemo(() => stashColors(commits), [commits]);
+  const graphWidth = useMemo(
+    () => Math.max(LANE_WIDTH * (laneCount(commits) + 0.5), MIN_GRAPH_WIDTH),
+    [commits],
+  );
   const virtualizer = useVirtualizer({
     count: commits.length,
     getScrollElement: () => scroller.current,
@@ -88,14 +141,39 @@ export function CommitGraph({ repo, selected, busy, onSelect, onLoadMore, onDrop
     else if (target < commits.length) onSelect(commits[target].hash);
   };
 
+  const allColumns = Object.keys(COLUMNS) as Column[];
+  const chooseColumns = () =>
+    showMenu(
+      allColumns.map((column) => ({
+        text: COLUMNS[column],
+        checked: columns.includes(column),
+        action: () =>
+          onColumns(
+            allColumns.filter((other) => columns.includes(other) !== (other === column)),
+          ),
+      })),
+    );
+
   const rows = virtualizer.getVirtualItems();
   const firstEdgeRow = Math.max((rows[0]?.index ?? 0) - 1, 0);
   const visible = commits.slice(firstEdgeRow, (rows.at(-1)?.index ?? -1) + 1);
   const changeCount = status.staged.length + status.unstaged.length + status.conflicted.length;
-  const columns = { gridTemplateColumns: `170px ${graphWidth}px minmax(160px, 1fr) 130px 150px` };
+  const widths = columns.map((column) => COLUMN_WIDTHS[column]).join(" ");
+  const grid = { gridTemplateColumns: `${LABEL_WIDTH}px ${graphWidth}px minmax(120px, 1fr) ${widths}` };
 
   return (
     <div className="graph">
+      <div className="graph-header" style={grid}>
+        <span>Branch / tag</span>
+        <span>Graph</span>
+        <span>Commit message</span>
+        {columns.map((column) => (
+          <span key={column}>{COLUMNS[column]}</span>
+        ))}
+        <button className="plain" aria-label="Choose columns" title="Choose columns" onClick={chooseColumns}>
+          <Icon name="gear" />
+        </button>
+      </div>
       <button
         className="working-row"
         aria-pressed={selected === null}
@@ -104,13 +182,6 @@ export function CommitGraph({ repo, selected, busy, onSelect, onLoadMore, onDrop
         Working changes
         <span>{changeCount === 0 ? "Clean" : `${changeCount} changed`}</span>
       </button>
-      <div className="graph-header" style={columns}>
-        <span>Branch / tag</span>
-        <span>Graph</span>
-        <span>Message</span>
-        <span>Author</span>
-        <span>Date</span>
-      </div>
       <div
         className="graph-scroll"
         ref={scroller}
@@ -123,36 +194,69 @@ export function CommitGraph({ repo, selected, busy, onSelect, onLoadMore, onDrop
         <div className="graph-rows" style={{ height: virtualizer.getTotalSize() }}>
           {rows.map((row) => {
             const commit = commits[row.index];
-            const commitLabels = labels.get(commit.hash) ?? [];
+            const commitLabels = labelsByCommit.get(commit.hash) ?? [];
+            const [label] = commitLabels;
+            const color = colorOf(commit.graph.color);
+            const marker = markers.get(commit.hash);
+            const cells: Record<Column, string> = {
+              author: commit.author,
+              date: dateFormat.format(commit.timestamp * 1000),
+              hash: commit.hash.slice(0, 7),
+            };
             return (
               <div
                 key={commit.hash}
                 className="commit-row"
                 role="option"
                 aria-selected={commit.hash === selected}
-                style={{ ...columns, height: ROW_HEIGHT, transform: `translateY(${row.start}px)` }}
+                style={
+                  {
+                    ...grid,
+                    "--lane": color,
+                    height: ROW_HEIGHT,
+                    transform: `translateY(${row.start}px)`,
+                  } as CSSProperties
+                }
                 onClick={() => onSelect(commit.hash)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  onSelect(commit.hash);
+                  onMenu(commit.hash, commitLabels);
+                }}
               >
-                <span className="labels" title={commitLabels.map((label) => label.name).join("\n")}>
-                  {commitLabels.slice(0, 1).map((label) => (
-                    <span
-                      key={label.name}
-                      className={`label ${label.kind}`}
-                      {...(label.kind !== "tag" &&
-                        label.name !== "HEAD" &&
-                        branchDragProps(label.name, onDropBranch))}
-                    >
-                      {label.name}
-                    </span>
-                  ))}
-                  {commitLabels.length > 1 && <small>+{commitLabels.length - 1}</small>}
+                <span className="labels" title={commitLabels.map(({ name }) => name).join("\n")}>
+                  {label && (
+                    <>
+                      <span
+                        className={label.current ? "label current" : "label"}
+                        {...(label.kind === "branch" &&
+                          branchDragProps(label.local ?? label.remote!, onDropBranch))}
+                      >
+                        {label.current && <Icon name="check" size={12} />}
+                        <b>{label.name}</b>
+                        {label.local && <Icon name="laptop" size={12} />}
+                        {label.remote && <Icon name="cloud" size={12} />}
+                        {label.kind === "tag" && <Icon name="tag" size={12} />}
+                      </span>
+                      {commitLabels.length > 1 && <small>+{commitLabels.length - 1}</small>}
+                      <i />
+                    </>
+                  )}
                 </span>
-                <span />
+                <span className="lane-cell">
+                  {label && <i className="connector" style={{ width: laneX(commit.graph.lane) }} />}
+                  <i className="band" style={{ left: laneX(commit.graph.lane) }} />
+                </span>
                 <span className="subject" title={commit.subject}>
                   {commit.subject}
+                  {commit.preview && <small>{commit.preview}</small>}
                 </span>
-                <span className="muted">{commit.author}</span>
-                <span className="muted">{dateFormat.format(commit.timestamp * 1000)}</span>
+                {columns.map((column) => (
+                  <span key={column} className="muted">
+                    {cells[column]}
+                  </span>
+                ))}
+                {marker && <em className="age">{marker}</em>}
               </div>
             );
           })}
@@ -160,29 +264,44 @@ export function CommitGraph({ repo, selected, busy, onSelect, onLoadMore, onDrop
             className="graph-lines"
             width={graphWidth}
             height={visible.length * ROW_HEIGHT}
-            style={{ transform: `translateY(${firstEdgeRow * ROW_HEIGHT}px)` }}
+            style={{ left: LABEL_WIDTH, transform: `translateY(${firstEdgeRow * ROW_HEIGHT}px)` }}
             aria-hidden="true"
           >
             {visible.map(({ hash, graph }, index) =>
               graph.edges.map((edge, edgeIndex) => (
                 <path
                   key={`${hash}-${edgeIndex}`}
+                  className={dashed.get(hash)?.has(edge.color) ? "dashed" : undefined}
                   d={edgePath(edge, (index + 0.5) * ROW_HEIGHT)}
                   stroke={colorOf(edge.color)}
                 />
               )),
             )}
-            {visible.map(({ hash, parents, graph }, index) => (
-              <circle
-                key={hash}
-                className={parents.length > 1 ? "merge" : undefined}
-                cx={laneX(graph.lane)}
-                cy={(index + 0.5) * ROW_HEIGHT}
-                r={parents.length > 1 ? 4 : 5.5}
-                stroke={colorOf(graph.color)}
-                fill={colorOf(graph.color)}
-              />
-            ))}
+            {visible.map(({ hash, parents, author, email, isStash, graph }, index) => {
+              const [x, y, color] = [
+                laneX(graph.lane),
+                (index + 0.5) * ROW_HEIGHT,
+                colorOf(graph.color),
+              ];
+              if (isStash) {
+                return (
+                  <rect key={hash} className="dashed" x={x - 8} y={y - 8} width="16" height="16" stroke={color} />
+                );
+              }
+              if (parents.length > 1) return <circle key={hash} cx={x} cy={y} r="5" fill={color} />;
+              return (
+                <g key={hash}>
+                  <Avatar
+                    name={author}
+                    email={email}
+                    size={AVATAR_SIZE}
+                    x={x - AVATAR_SIZE / 2}
+                    y={y - AVATAR_SIZE / 2}
+                  />
+                  <circle cx={x} cy={y} r={AVATAR_SIZE / 2} fill="none" stroke={color} />
+                </g>
+              );
+            })}
           </svg>
         </div>
         {repo.hasMore && (

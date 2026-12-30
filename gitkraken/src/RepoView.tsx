@@ -1,21 +1,37 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api";
-import type { DiffSource, FileChange, Position, Repo, UndoKind, UndoStep } from "./api";
+import type {
+  DiffSource,
+  FileChange,
+  LoadOptions,
+  Position,
+  RebaseRange,
+  Repo,
+  UndoKind,
+  UndoStep,
+  Worktree,
+} from "./api";
 import { CommitDetailsPanel } from "./CommitDetailsPanel";
-import { CommitGraph } from "./CommitGraph";
+import { CommitGraph, type Column } from "./CommitGraph";
+import { checkOut, commitMenu } from "./commitMenu";
+import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
 import { ConflictEditor } from "./ConflictEditor";
-import { DiffView } from "./DiffView";
+import { showMenu } from "./contextMenu";
 import type { BranchDrop } from "./dragBranch";
 import { DropDialog } from "./DropDialog";
+import { FileView } from "./FileView";
+import { labelsOf, refName, type Label } from "./labels";
 import { NewBranchDialog } from "./NewBranchDialog";
 import { RebaseEditor } from "./RebaseEditor";
 import { Sidebar } from "./Sidebar";
 import { StashDialog } from "./StashDialog";
 import { StashPanel } from "./StashPanel";
+import { TagDialog } from "./TagDialog";
 import { Toolbar } from "./Toolbar";
 import { WorkingPanel } from "./WorkingPanel";
 
 const PAGE_SIZE = 5000;
+const FIRST_PAGE: LoadOptions = { limit: PAGE_SIZE, solo: [], pinned: null };
 
 export type RunAction = (
   label: string,
@@ -41,38 +57,59 @@ function refreshOpenedFile(repo: Repo | null, opened: OpenedFile | null): Opened
 type Props = {
   path: string;
   active: boolean;
-  onOpenAnother: () => void;
+  recent: string[];
+  columns: Column[];
+  sidebarOpen: boolean;
+  onColumns: (columns: Column[]) => void;
+  onSidebar: (open: boolean) => void;
+  onChoose: () => void;
+  onOpen: (path: string) => void;
   onClose: () => void;
 };
 
-export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
+export function RepoView({
+  path,
+  active,
+  recent,
+  columns,
+  sidebarOpen,
+  onColumns,
+  onSidebar,
+  onChoose,
+  onOpen,
+  onClose,
+}: Props) {
   const [repo, setRepo] = useState<Repo | null>(null);
-  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [options, setOptions] = useState(FIRST_PAGE);
   const [selected, setSelected] = useState<string | null>(null);
   const [openedFile, setOpenedFile] = useState<OpenedFile | null>(null);
   const [branchStart, setBranchStart] = useState<{ hash: string | null } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [rebaseFrom, setRebaseFrom] = useState<string | null>(null);
+  const [rebaseRange, setRebaseRange] = useState<RebaseRange | null>(null);
+  const [tagging, setTagging] = useState<{ hash: string; annotated: boolean } | null>(null);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [branchDrop, setBranchDrop] = useState<BranchDrop | null>(null);
   const [message, setMessage] = useState("");
   const [stashing, setStashing] = useState(false);
   const [undoable, setUndoable] = useState<Undoable[]>([]);
+  const [redoable, setRedoable] = useState<Undoable[]>([]);
   const latestLoad = useRef(0);
   const busyRef = useRef(busy);
   busyRef.current = busy;
-  const limitRef = useRef(limit);
-  limitRef.current = limit;
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
   const latestRepo = useRef<Repo | null>(null);
   // Set while a merge or rebase waits for conflicts, so that undo covers the whole operation.
   const unfinished = useRef<{ label: string; before: Position } | null>(null);
   const opened = useMemo(() => refreshOpenedFile(repo, openedFile), [repo, openedFile]);
+  const labels = useMemo(() => (repo ? labelsOf(repo) : []), [repo]);
 
   const load = useCallback(
-    async (count: number) => {
+    async (wanted: LoadOptions) => {
       const id = ++latestLoad.current;
       try {
-        const loaded = await api.loadRepo(path, count);
+        const loaded = await api.loadRepo(path, wanted);
         if (id !== latestLoad.current) return null;
         latestRepo.current = loaded;
         setRepo(loaded);
@@ -104,7 +141,9 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
     };
     unfinished.current = null;
     const moved = step.before.head !== step.after.head || step.before.branch !== step.after.branch;
-    if (moved) setUndoable((steps) => [...steps, step]);
+    if (!moved) return;
+    setUndoable((steps) => [...steps, step]);
+    setRedoable([]);
   };
 
   const run: RunAction = async (label, action, undoKind) => {
@@ -119,8 +158,12 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
       succeeded = false;
       setError(String(reason));
     }
-    const loaded = await load(limit);
+    const loaded = await load(options);
     if (loaded) recordUndo(label, undoKind, before, loaded);
+    // The steps to finish or abort a stopped action are in the working changes panel.
+    if (!succeeded && loaded && (loaded.operation || loaded.status.conflicted.length > 0)) {
+      select(null);
+    }
     setBusy(null);
     return succeeded;
   };
@@ -130,28 +173,40 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
     if (!step) return;
     const undone = await run("Undoing", () => api.undo(path, step));
     setUndoable(undone ? undoable.slice(0, -1) : []);
+    if (undone) setRedoable([...redoable, step]);
+  };
+
+  const redo = async () => {
+    const step = redoable.at(-1);
+    if (!step) return;
+    const redone = await run("Redoing", () => api.redo(path, step));
+    setRedoable(redone ? redoable.slice(0, -1) : []);
+    if (redone) setUndoable([...undoable, step]);
   };
 
   const push = async () => {
-    if (await run("Pushing", () => api.push(path))) setUndoable([]);
+    if (await run("Pushing", () => api.push(path))) {
+      setUndoable([]);
+      setRedoable([]);
+    }
   };
 
   useEffect(() => {
     if (!active || busy) return;
-    const refresh = () => void load(limit);
+    const refresh = () => void load(options);
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, [active, limit, busy, load]);
+  }, [active, options, busy, load]);
 
   // Loads the repository on first use, and again whenever its tab comes back to the front.
   useEffect(() => {
-    if (active && !busyRef.current) void load(limitRef.current);
+    if (active && !busyRef.current) void load(optionsRef.current);
   }, [active, load]);
 
   useEffect(() => {
     if (!active) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
       setOpenedFile((file) => (file?.source.kind === "conflicted" ? file : null));
     };
     window.addEventListener("keydown", closeOnEscape);
@@ -166,18 +221,18 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
   const select = (hash: string | null) => {
     setSelected(hash);
     setOpenedFile(null);
-    setRebaseFrom(null);
+    setRebaseRange(null);
   };
 
   const openFile = (file: OpenedFile | null) => {
     setOpenedFile(file);
-    setRebaseFrom(null);
+    setRebaseRange(null);
   };
 
-  const loadMore = async () => {
-    const next = limit + PAGE_SIZE;
+  const changeOptions = async (changes: Partial<LoadOptions>) => {
+    const next = { ...options, ...changes };
     setBusy("Loading history");
-    if (await load(next)) setLimit(next);
+    if (await load(next)) setOptions(next);
     setBusy(null);
   };
 
@@ -198,7 +253,7 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
               <button
                 onClick={() => {
                   setError(null);
-                  void load(limit);
+                  void load(options);
                 }}
               >
                 Try again
@@ -211,6 +266,75 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
     );
   }
 
+  const deleteStash = (hash: string, name: string) =>
+    setConfirmation({
+      title: "Delete this stash?",
+      detail: `${name}. The changes in it will be lost. Undo can't bring them back.`,
+      action: "Delete stash",
+      onConfirm: () => run("Deleting stash", () => api.deleteStash(repo.path, hash)),
+    });
+
+  const openMenu = (hash: string, menuLabels: Label[]) => {
+    if (busy) return;
+    const stash = repo.stashes.find((candidate) => candidate.hash === hash);
+    if (stash) {
+      void showMenu([
+        {
+          text: "Apply stash",
+          action: () => run("Applying stash", () => api.applyStash(repo.path, hash)),
+        },
+        {
+          text: "Pop stash",
+          action: () => run("Popping stash", () => api.popStash(repo.path, hash)),
+        },
+        { text: "Delete stash", action: () => deleteStash(hash, stash.name) },
+      ]);
+      return;
+    }
+    void showMenu(
+      commitMenu(repo, hash, menuLabels, {
+        run,
+        confirm: setConfirmation,
+        newBranch: (start) => setBranchStart({ hash: start }),
+        newTag: (target, annotated) => setTagging({ hash: target, annotated }),
+        rebase: (range) => {
+          setOpenedFile(null);
+          setRebaseRange(range);
+        },
+        open: onOpen,
+        solo,
+        onSolo: (next) => changeOptions({ solo: next }),
+        pinned: options.pinned,
+        onPin: (pinned) => changeOptions({ pinned }),
+      }),
+    );
+  };
+
+  const openWorktreeMenu = (worktree: Worktree) => {
+    if (busy) return;
+    void showMenu([
+      { text: "Open in a tab", enabled: !worktree.isMissing, action: () => onOpen(worktree.path) },
+      {
+        text: "Copy path",
+        action: () => run("Copying", () => api.copyText(worktree.path)),
+      },
+      {
+        text: "Remove worktree",
+        enabled: worktree !== repo.worktrees[0] && worktree.path !== repo.path,
+        action: () =>
+          setConfirmation({
+            title: "Remove this worktree?",
+            detail: `This deletes the folder ${worktree.path}, including files that Git ignores. Its branch and commits stay. Git refuses if there are uncommitted changes.`,
+            action: "Remove worktree",
+            onConfirm: () =>
+              run("Removing worktree", () => api.removeWorktree(repo.path, worktree.path)),
+          }),
+      },
+    ]);
+  };
+
+  const knownRefs = new Set(labels.map(refName));
+  const solo = options.solo.filter((name) => knownRefs.has(name));
   const selectedStash = repo.stashes.find((stash) => stash.hash === selected);
 
   return (
@@ -220,30 +344,47 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
         busy={busy}
         run={run}
         undoLabel={undoable.at(-1)?.label}
+        redoLabel={redoable.at(-1)?.label}
+        recent={recent}
         onUndo={undo}
+        onRedo={redo}
         onPush={push}
-        onOpen={onOpenAnother}
+        onChoose={onChoose}
+        onOpen={onOpen}
         onNewBranch={() => setBranchStart({ hash: null })}
         onStash={() => setStashing(true)}
       />
       {errorBanner}
-      <main className="workspace">
+      {solo.length > 0 && (
+        <div className="solo-bar">
+          Showing only {solo.map((name) => name.split("/").slice(2).join("/")).join(", ")}
+          <button disabled={busy !== null} onClick={() => changeOptions({ solo: [] })}>
+            Show everything
+          </button>
+        </div>
+      )}
+      <main className={sidebarOpen ? "workspace" : "workspace collapsed"}>
         <Sidebar
           repo={repo}
-          busy={busy !== null}
           selected={selected}
-          run={run}
+          open={sidebarOpen}
+          active={active}
+          onOpen={onSidebar}
           onSelect={select}
+          onCheckOut={(label) => !busy && checkOut(repo, label, run)}
           onDropBranch={setBranchDrop}
+          onMenu={openMenu}
+          onOpenWorktree={onOpen}
+          onWorktreeMenu={openWorktreeMenu}
         />
         <section className="center">
-          {rebaseFrom ? (
+          {rebaseRange ? (
             <RebaseEditor
               repoPath={repo.path}
-              hash={rebaseFrom}
+              range={rebaseRange}
               busy={busy !== null}
               run={run}
-              onClose={() => setRebaseFrom(null)}
+              onClose={() => setRebaseRange(null)}
             />
           ) : opened?.source.kind === "conflicted" ? (
             <ConflictEditor
@@ -255,22 +396,31 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
               onClose={() => setOpenedFile(null)}
             />
           ) : opened ? (
-            <DiffView
+            <FileView
               repo={repo}
               source={opened.source}
               file={opened.file}
               busy={busy !== null}
               run={run}
+              onSelect={select}
+              onOpenVersion={({ hash, file }) => {
+                select(hash);
+                openFile({ source: { kind: "commit", hash }, file });
+              }}
               onClose={() => setOpenedFile(null)}
             />
           ) : (
             <CommitGraph
               repo={repo}
+              labels={labels}
               selected={selected}
               busy={busy !== null}
+              columns={columns}
+              onColumns={onColumns}
               onSelect={select}
-              onLoadMore={loadMore}
+              onLoadMore={() => changeOptions({ limit: options.limit + PAGE_SIZE })}
               onDropBranch={setBranchDrop}
+              onMenu={openMenu}
             />
           )}
         </section>
@@ -283,6 +433,7 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
             openedFile={opened}
             run={run}
             onOpenFile={openFile}
+            onDelete={() => deleteStash(selectedStash.hash, selectedStash.name)}
             onClose={() => select(null)}
           />
         ) : selected ? (
@@ -290,14 +441,8 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
             repoPath={repo.path}
             hash={selected}
             openedFile={opened}
-            canRebase={repo.operation === null && repo.branch !== null && busy === null}
             onOpenFile={openFile}
             onSelect={select}
-            onRebase={() => {
-              setOpenedFile(null);
-              setRebaseFrom(selected);
-            }}
-            onNewBranch={() => setBranchStart({ hash: selected })}
           />
         ) : (
           <WorkingPanel
@@ -316,6 +461,18 @@ export function RepoView({ path, active, onOpenAnother, onClose }: Props) {
       )}
       {branchDrop && (
         <DropDialog repo={repo} drop={branchDrop} run={run} onClose={() => setBranchDrop(null)} />
+      )}
+      {confirmation && (
+        <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />
+      )}
+      {tagging && (
+        <TagDialog
+          repoPath={repo.path}
+          hash={tagging.hash}
+          annotated={tagging.annotated}
+          run={run}
+          onClose={() => setTagging(null)}
+        />
       )}
       {branchStart && (
         <NewBranchDialog

@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import * as api from "./api";
-import type { CommitDetails, Ref } from "./api";
+import type { CommitDetails, Stash } from "./api";
 import type { OpenedFile, RunAction } from "./RepoView";
 import { FileList } from "./FileList";
 
 type Props = {
   repoPath: string;
-  stash: Ref;
+  stash: Stash;
   busy: boolean;
   openedFile: OpenedFile | null;
   run: RunAction;
   onOpenFile: (opened: OpenedFile) => void;
+  onDelete: () => void;
   onClose: () => void;
 };
 
@@ -21,10 +22,18 @@ async function loadStash(repoPath: string, hash: string): Promise<CommitDetails[
   return untracked ? [tracked, await api.commitDetails(repoPath, untracked)] : [tracked];
 }
 
-export function StashPanel({ repoPath, stash, busy, openedFile, run, onOpenFile, onClose }: Props) {
+export function StashPanel({
+  repoPath,
+  stash,
+  busy,
+  openedFile,
+  run,
+  onOpenFile,
+  onDelete,
+  onClose,
+}: Props) {
   const [commits, setCommits] = useState<CommitDetails[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const confirmation = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     let current = true;
@@ -48,11 +57,6 @@ export function StashPanel({ repoPath, stash, busy, openedFile, run, onOpenFile,
     onClose();
     await run("Popping stash", () => api.popStash(repoPath, stash.hash));
   };
-  const remove = async () => {
-    confirmation.current?.close();
-    onClose();
-    await run("Deleting stash", () => api.deleteStash(repoPath, stash.hash));
-  };
 
   return (
     <aside className="panel">
@@ -73,7 +77,7 @@ export function StashPanel({ repoPath, stash, busy, openedFile, run, onOpenFile,
           <button disabled={busy} title="Bring the changes back and keep the stash" onClick={apply}>
             Apply
           </button>
-          <button disabled={busy} onClick={() => confirmation.current?.showModal()}>
+          <button disabled={busy} onClick={onDelete}>
             Delete
           </button>
         </div>
@@ -90,19 +94,6 @@ export function StashPanel({ repoPath, stash, busy, openedFile, run, onOpenFile,
           />
         </section>
       ))}
-      <dialog ref={confirmation}>
-        <div className="drop-options">
-          <h2>Delete this stash?</h2>
-          <p>{stash.name}</p>
-          <p className="muted">The changes in it will be lost. Undo can't bring them back.</p>
-          <div className="dialog-actions">
-            <button onClick={() => confirmation.current?.close()}>Cancel</button>
-            <button className="danger" onClick={remove}>
-              Delete stash
-            </button>
-          </div>
-        </div>
-      </dialog>
     </aside>
   );
 }

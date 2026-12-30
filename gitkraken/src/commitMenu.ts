@@ -1,0 +1,259 @@
+import { save } from "@tauri-apps/plugin-dialog";
+import * as api from "./api";
+import type { RebaseRange, Repo, WorktreeSource } from "./api";
+import type { Confirmation } from "./ConfirmDialog";
+import type { MenuItem } from "./contextMenu";
+import { refName, type Label } from "./labels";
+import type { RunAction } from "./RepoView";
+
+export type CommitMenuActions = {
+  run: RunAction;
+  confirm: (confirmation: Confirmation) => void;
+  newBranch: (hash: string) => void;
+  newTag: (hash: string, annotated: boolean) => void;
+  rebase: (range: RebaseRange) => void;
+  open: (path: string) => void;
+  solo: string[];
+  onSolo: (solo: string[]) => void;
+  pinned: string | null;
+  onPin: (pinned: string | null) => void;
+};
+
+const separator: MenuItem = { item: "Separator" };
+
+export function checkOut(repo: Repo, label: Label, run: RunAction) {
+  const local =
+    label.local ?? repo.branches.find((branch) => branch.upstream === label.remote)?.name;
+  return local
+    ? run(`Switching to ${local}`, () => api.switchBranch(repo.path, local), "switch")
+    : run(`Checking out ${label.remote}`, () => api.trackBranch(repo.path, label.remote!), "createBranch");
+}
+
+function deleteItems(repo: Repo, labels: Label[], { run, confirm }: CommitMenuActions) {
+  const items: MenuItem[] = [];
+  for (const { kind, name, local, remote, current } of labels) {
+    if (local && !current) {
+      items.push({
+        text: `Delete ${local}`,
+        action: () =>
+          confirm({
+            title: `Delete the branch ${local}?`,
+            detail: "Commits that are only on this branch will disappear from the graph. Undo can't bring the branch back.",
+            action: "Delete branch",
+            onConfirm: () => run(`Deleting ${local}`, () => api.deleteBranch(repo.path, local)),
+          }),
+      });
+    }
+    if (remote) {
+      items.push({
+        text: `Delete ${remote}`,
+        action: () =>
+          confirm({
+            title: `Delete ${remote} from the remote?`,
+            detail: "This removes the branch on the server for everyone who uses it. Undo can't bring it back.",
+            action: "Delete remote branch",
+            onConfirm: () =>
+              run(`Deleting ${remote}`, () => api.deleteRemoteBranch(repo.path, remote)),
+          }),
+      });
+    }
+    if (kind === "tag") {
+      items.push({
+        text: `Delete tag ${name}`,
+        action: () =>
+          confirm({
+            title: `Delete the tag ${name}?`,
+            detail: "This deletes the tag in this repository only. A copy on the remote stays there.",
+            action: "Delete tag",
+            onConfirm: () => run(`Deleting ${name}`, () => api.deleteTag(repo.path, name)),
+          }),
+      });
+    }
+  }
+  return items;
+}
+
+export function commitMenu(
+  repo: Repo,
+  hash: string,
+  labels: Label[],
+  actions: CommitMenuActions,
+): MenuItem[] {
+  const { run, confirm, solo, pinned } = actions;
+  const { path, branch } = repo;
+  const branches = labels.filter((label) => label.kind === "branch");
+  const other = branches.find((label) => !label.current);
+  const ready = repo.operation === null;
+  const short = hash.slice(0, 7);
+  const items: MenuItem[] = [];
+
+  if (branch && other) {
+    const name = other.local ?? other.remote!;
+    items.push(
+      {
+        text: `Merge ${name} into ${branch}`,
+        enabled: ready,
+        action: () => run(`Merging ${name}`, () => api.merge(path, name), "move"),
+      },
+      {
+        text: `Rebase ${branch} onto ${name}`,
+        enabled: ready,
+        action: () => run(`Rebasing onto ${name}`, () => api.rebaseOnto(path, name), "move"),
+      },
+      {
+        text: `Interactive rebase ${branch} onto ${name}`,
+        enabled: ready,
+        action: () => actions.rebase({ kind: "onto", name }),
+      },
+      separator,
+    );
+  }
+
+  const addWorktree = async (name: string, source: WorktreeSource) => {
+    const destination = await save({
+      title: "Create worktree",
+      defaultPath: `${path}-${name.replaceAll("/", "-")}`,
+    });
+    if (!destination) return;
+    const created = await run("Creating worktree", () =>
+      api.createWorktree(path, destination, source),
+    );
+    if (created) actions.open(destination);
+  };
+  items.push(
+    {
+      text: "Checkout",
+      items: [
+        ...branches
+          .filter((label) => !label.current)
+          .map((label) => ({
+            text: label.local ?? label.remote!,
+            action: () => checkOut(repo, label, run),
+          })),
+        {
+          text: "This commit",
+          action: () => run(`Checking out ${short}`, () => api.checkoutCommit(path, hash), "switch"),
+        },
+      ],
+    },
+    {
+      text: "Create worktree from",
+      items: [
+        ...branches
+          .filter((label) => !label.current)
+          .map(({ name, local, remote }) => ({
+            text: local ?? remote!,
+            action: () =>
+              addWorktree(
+                name,
+                local ? { kind: "branch", name: local } : { kind: "remoteBranch", name: remote! },
+              ),
+          })),
+        { text: "This commit", action: () => addWorktree(short, { kind: "commit", hash }) },
+      ],
+    },
+    separator,
+    { text: "Create branch here", action: () => actions.newBranch(hash) },
+    {
+      text: "Cherry pick commit",
+      enabled: ready,
+      action: () => run(`Cherry picking ${short}`, () => api.cherryPick(path, hash), "move"),
+    },
+  );
+  if (branch) {
+    items.push(
+      {
+        text: `Reset ${branch} to this commit`,
+        items: [
+          {
+            text: "Soft - keep all changes",
+            enabled: ready,
+            action: () =>
+              run(`Resetting ${branch}`, () => api.resetBranch(path, hash, "soft"), "softReset"),
+          },
+          {
+            text: "Mixed - keep working copy but reset index",
+            enabled: ready,
+            action: () =>
+              run(`Resetting ${branch}`, () => api.resetBranch(path, hash, "mixed"), "mixedReset"),
+          },
+          {
+            text: "Hard - discard all changes",
+            enabled: ready,
+            action: () =>
+              confirm({
+                title: `Reset ${branch} to ${short} and discard changes?`,
+                detail: "Changes you haven't committed to tracked files will be lost. Undo brings back the commits, but not those changes.",
+                action: "Discard and reset",
+                onConfirm: () =>
+                  run(`Resetting ${branch}`, () => api.resetBranch(path, hash, "hard"), "move"),
+              }),
+          },
+        ],
+      },
+      {
+        text: "Rewrite commits from here",
+        enabled: ready,
+        action: () => actions.rebase({ kind: "from", hash }),
+      },
+    );
+  }
+  items.push({
+    text: "Revert commit",
+    enabled: ready,
+    action: () => run(`Reverting ${short}`, () => api.revertCommit(path, hash), "move"),
+  });
+
+  const deletions = deleteItems(repo, labels, actions);
+  if (deletions.length > 0) items.push(separator, ...deletions);
+
+  items.push(separator);
+  const copy = (text: string) => run("Copying", () => api.copyText(text));
+  for (const { kind, name, local, remote } of labels) {
+    if (kind === "head") continue;
+    const copied = local ?? remote ?? name;
+    items.push({ text: `Copy name: ${copied}`, action: () => copy(copied) });
+  }
+  items.push({ text: "Copy commit SHA", action: () => copy(hash) });
+  for (const { remote } of branches) {
+    if (!remote) continue;
+    items.push({
+      text: `Copy link to branch: ${remote}`,
+      action: () =>
+        run("Copying link", async () => api.copyText(await api.branchLink(path, remote))),
+    });
+  }
+  const remote = repo.remotes.find((name) => name === "origin") ?? repo.remotes[0];
+  if (remote) {
+    items.push({
+      text: `Copy link to this commit on remote: ${remote}`,
+      action: () =>
+        run("Copying link", async () => api.copyText(await api.commitLink(path, remote, hash))),
+    });
+  }
+  const savePatch = async () => {
+    const destination = await save({ title: "Save patch", defaultPath: `${short}.patch` });
+    if (destination) await run("Saving patch", () => api.createPatch(path, hash, destination));
+  };
+  items.push({ text: "Create patch from commit", action: savePatch });
+
+  const [first] = labels.filter((label) => label.kind !== "head");
+  if (first) {
+    const name = refName(first);
+    items.push(
+      separator,
+      pinned === name
+        ? { text: "Unpin from left", action: () => actions.onPin(null) }
+        : { text: "Pin to left", action: () => actions.onPin(name) },
+      solo.includes(name)
+        ? { text: "Stop solo", action: () => actions.onSolo(solo.filter((other) => other !== name)) }
+        : { text: "Solo", action: () => actions.onSolo([...solo, name]) },
+    );
+  }
+  items.push(
+    separator,
+    { text: "Create tag here", action: () => actions.newTag(hash, false) },
+    { text: "Create annotated tag here", action: () => actions.newTag(hash, true) },
+  );
+  return items;
+}

@@ -1,16 +1,22 @@
-import { useState, type ReactNode } from "react";
-import * as api from "./api";
-import type { Ref, Repo } from "./api";
-import type { RunAction } from "./RepoView";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { Repo, Worktree } from "./api";
 import { branchDragProps, type BranchDrop } from "./dragBranch";
+import { Icon, type IconName } from "./Icon";
+import type { Label } from "./labels";
 
-type SectionProps = { title: string; count: number; children: ReactNode };
+type SectionProps = {
+  icon: IconName;
+  title: string;
+  count: number;
+  open: boolean;
+  children: ReactNode;
+};
 
-function Section({ title, count, children }: SectionProps) {
+function Section({ icon, title, count, open, children }: SectionProps) {
   return (
-    <details open={title !== "Tags"}>
+    <details open={open}>
       <summary>
-        {title} <span>{count}</span>
+        <Icon name={icon} /> {title} <span>{count}</span>
       </summary>
       <ul>{children}</ul>
     </details>
@@ -19,115 +25,178 @@ function Section({ title, count, children }: SectionProps) {
 
 type Props = {
   repo: Repo;
-  busy: boolean;
   selected: string | null;
-  run: RunAction;
+  open: boolean;
+  active: boolean;
+  onOpen: (open: boolean) => void;
   onSelect: (hash: string) => void;
+  onCheckOut: (label: Label) => void;
   onDropBranch: (drop: BranchDrop) => void;
+  onMenu: (hash: string, labels: Label[]) => void;
+  onOpenWorktree: (path: string) => void;
+  onWorktreeMenu: (worktree: Worktree) => void;
 };
 
-export function Sidebar({ repo, busy, selected, run, onSelect, onDropBranch }: Props) {
+export function Sidebar({
+  repo,
+  selected,
+  open,
+  active,
+  onOpen,
+  onSelect,
+  onCheckOut,
+  onDropBranch,
+  onMenu,
+  onOpenWorktree,
+  onWorktreeMenu,
+}: Props) {
   const [filter, setFilter] = useState("");
-  const matches = (ref: Ref) => ref.name.toLowerCase().includes(filter.toLowerCase());
-  const branches = repo.branches.filter(matches);
-  const remoteBranches = repo.remoteBranches.filter(matches);
-  const tags = repo.tags.filter(matches);
-  const stashes = repo.stashes.filter(matches);
+  const search = useRef<HTMLInputElement>(null);
 
-  const combineButtons = (name: string) =>
-    repo.branch && (
-      <>
-        <button
-          disabled={busy}
-          title={`Merge ${name} into ${repo.branch}`}
-          onClick={() => run(`Merging ${name}`, () => api.merge(repo.path, name), "move")}
-        >
-          Merge
+  useEffect(() => {
+    if (!active) return;
+    const focusFilter = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || !event.altKey || event.code !== "KeyF") return;
+      event.preventDefault();
+      search.current?.focus();
+    };
+    window.addEventListener("keydown", focusFilter);
+    return () => window.removeEventListener("keydown", focusFilter);
+  }, [active]);
+
+  const matches = (name: string) => name.toLowerCase().includes(filter.toLowerCase());
+  const local = repo.branches.filter(({ name }) => matches(name));
+  const remote = repo.remoteBranches.filter(({ name }) => matches(name));
+  const worktrees = repo.worktrees.filter(({ path }) => matches(path));
+  const stashes = repo.stashes.filter(({ name }) => matches(name));
+  const tags = repo.tags.filter(({ name }) => matches(name));
+
+  if (!open) {
+    const counts: [IconName, string, number][] = [
+      ["laptop", "Local branches", local.length],
+      ["cloud", "Remote branches", remote.length],
+      ["tree", "Worktrees", worktrees.length],
+      ["stash", "Stashes", stashes.length],
+      ["tag", "Tags", tags.length],
+    ];
+    return (
+      <nav className="sidebar rail">
+        <button className="plain" aria-label="Show sidebar" title="Show sidebar" onClick={() => onOpen(true)}>
+          <Icon name="right" />
         </button>
-        <button
-          disabled={busy}
-          title={`Rebase ${repo.branch} onto ${name}`}
-          onClick={() =>
-            run(`Rebasing onto ${name}`, () => api.rebaseOnto(repo.path, name), "move")
-          }
-        >
-          Rebase
-        </button>
-      </>
+        {counts.map(([icon, title, count]) => (
+          <button key={icon} className="plain" title={title} onClick={() => onOpen(true)}>
+            <Icon name={icon} />
+            <small>{count}</small>
+          </button>
+        ))}
+      </nav>
     );
+  }
 
-  const refButton = (ref: Ref) => (
-    <button
-      className="ref"
-      title={ref.name}
-      aria-pressed={selected === ref.hash}
-      onClick={() => onSelect(ref.hash)}
+  const branchRow = (label: Label, extra?: ReactNode) => (
+    <li
+      key={label.local ?? label.remote}
+      className={label.current ? "current" : undefined}
+      {...branchDragProps(label.local ?? label.remote!, onDropBranch)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onMenu(label.hash, [label]);
+      }}
     >
-      {ref.name}
-    </button>
+      <button
+        className="ref"
+        title={label.local ?? label.remote!}
+        aria-pressed={selected === label.hash}
+        onClick={() => onSelect(label.hash)}
+        onDoubleClick={() => !label.current && onCheckOut(label)}
+      >
+        {label.local ?? label.remote}
+      </button>
+      {extra}
+    </li>
   );
 
   return (
     <nav className="sidebar">
+      <header>
+        <button className="plain" aria-label="Hide sidebar" title="Hide sidebar" onClick={() => onOpen(false)}>
+          <Icon name="left" />
+        </button>
+        Viewing{" "}
+        <b>{local.length + remote.length + worktrees.length + stashes.length + tags.length}</b>
+      </header>
       <input
+        ref={search}
         type="search"
-        placeholder="Filter branches and tags"
-        aria-label="Filter branches and tags"
+        placeholder="Filter (⌘ + Option + F)"
+        aria-label="Filter branches, worktrees, stashes and tags"
         value={filter}
         onChange={(event) => setFilter(event.target.value)}
       />
-      <Section title="Branches" count={branches.length}>
-        {branches.map((branch) => (
+      <Section icon="laptop" title="Local" count={local.length} open>
+        {local.map(({ name, hash, track }) =>
+          branchRow(
+            { kind: "branch", name, hash, local: name, remote: null, current: name === repo.branch },
+            track && <em>{track}</em>,
+          ),
+        )}
+      </Section>
+      <Section icon="cloud" title="Remote" count={remote.length} open>
+        {remote.map(({ name, hash }) =>
+          branchRow({ kind: "branch", name, hash, local: null, remote: name, current: false }),
+        )}
+      </Section>
+      <Section icon="tree" title="Worktrees" count={worktrees.length} open>
+        {worktrees.map((worktree) => (
           <li
-            key={branch.name}
-            className={branch.name === repo.branch ? "current" : undefined}
-            {...branchDragProps(branch.name, onDropBranch)}
+            key={worktree.path}
+            className={worktree.path === repo.path ? "current" : undefined}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              onWorktreeMenu(worktree);
+            }}
           >
-            {refButton(branch)}
-            {branch.track && <em>{branch.track}</em>}
-            {branch.name !== repo.branch && (
-              <span className="row-actions">
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    run(`Switching to ${branch.name}`, () => api.switchBranch(repo.path, branch.name), "switch")
-                  }
-                >
-                  Switch
-                </button>
-                {combineButtons(branch.name)}
-              </span>
-            )}
+            <button
+              className="ref"
+              title={worktree.path}
+              disabled={worktree.isMissing}
+              onClick={() => onOpenWorktree(worktree.path)}
+            >
+              {worktree.path.split("/").at(-1)}
+            </button>
+            <em>{worktree.isMissing ? "missing" : (worktree.branch ?? "detached")}</em>
           </li>
         ))}
       </Section>
-      <Section title="Remotes" count={remoteBranches.length}>
-        {remoteBranches.map((branch) => (
-          <li key={branch.name} {...branchDragProps(branch.name, onDropBranch)}>
-            {refButton(branch)}
-            <span className="row-actions">
-              <button
-                disabled={busy}
-                title={`Create a local branch that tracks ${branch.name}`}
-                onClick={() =>
-                  run(`Checking out ${branch.name}`, () => api.trackBranch(repo.path, branch.name), "createBranch")
-                }
-              >
-                Track
-              </button>
-              {combineButtons(branch.name)}
-            </span>
+      <Section icon="stash" title="Stashes" count={stashes.length} open>
+        {stashes.map(({ name, hash }) => (
+          <li
+            key={hash}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              onMenu(hash, []);
+            }}
+          >
+            <button className="ref" title={name} aria-pressed={selected === hash} onClick={() => onSelect(hash)}>
+              {name}
+            </button>
           </li>
         ))}
       </Section>
-      <Section title="Stashes" count={stashes.length}>
-        {stashes.map((stash) => (
-          <li key={stash.hash}>{refButton(stash)}</li>
-        ))}
-      </Section>
-      <Section title="Tags" count={tags.length}>
-        {tags.map((tag) => (
-          <li key={tag.name}>{refButton(tag)}</li>
+      <Section icon="tag" title="Tags" count={tags.length} open={false}>
+        {tags.map(({ name, hash }) => (
+          <li
+            key={name}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              onMenu(hash, [{ kind: "tag", name, hash, local: null, remote: null, current: false }]);
+            }}
+          >
+            <button className="ref" title={name} aria-pressed={selected === hash} onClick={() => onSelect(hash)}>
+              {name}
+            </button>
+          </li>
         ))}
       </Section>
     </nav>

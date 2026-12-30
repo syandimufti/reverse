@@ -1,8 +1,9 @@
 mod support;
 
 use gitgraph_lib::diff::LineKind;
-use gitgraph_lib::pull_request;
-use gitgraph_lib::repo::{self, DiffSource, Operation};
+use gitgraph_lib::operation;
+use gitgraph_lib::repo::{self, DiffOptions, DiffSource, Operation, PullMode};
+use gitgraph_lib::web;
 use support::{Sandbox, configure, git};
 
 #[test]
@@ -97,7 +98,8 @@ fn diffs_every_source() {
         (DiffSource::Unstaged, "a.txt", "three"),
         (DiffSource::Untracked, "new.txt", "fresh"),
     ] {
-        let diff = repo::file_diff(&sandbox.root, &source, path, None).unwrap();
+        let diff =
+            repo::file_diff(&sandbox.root, &source, path, None, &DiffOptions::default()).unwrap();
         let added = diff.hunks[0]
             .lines
             .iter()
@@ -105,7 +107,14 @@ fn diffs_every_source() {
             .unwrap();
         assert_eq!(added.text, expected);
     }
-    let binary = repo::file_diff(&sandbox.root, &DiffSource::Untracked, "raw.bin", None).unwrap();
+    let binary = repo::file_diff(
+        &sandbox.root,
+        &DiffSource::Untracked,
+        "raw.bin",
+        None,
+        &DiffOptions::default(),
+    )
+    .unwrap();
     assert!(binary.binary);
 }
 
@@ -127,7 +136,7 @@ fn branches_merge_and_show_two_lanes() {
     assert_eq!(details.files.len(), 1);
     assert_eq!(details.files[0].path, "b.txt");
 
-    let first_page = repo::load(&sandbox.root, 2).unwrap();
+    let first_page = sandbox.load_with(2, &[], None);
     assert!(first_page.has_more);
     assert_eq!(first_page.commits.len(), 2);
 }
@@ -152,7 +161,7 @@ fn conflicted_merge_is_reported_and_can_be_aborted_or_finished() {
         })
     );
 
-    repo::abort_merge(&sandbox.root).unwrap();
+    operation::abort(&sandbox.root).unwrap();
     assert!(sandbox.load().operation.is_none());
 
     repo::merge(&sandbox.root, "topic").unwrap_err();
@@ -173,7 +182,7 @@ fn lists_tags_stashes_and_detached_head() {
     assert!(loaded.branch.is_none());
     assert_eq!(Some(&loaded.tags[0].hash), loaded.head.as_ref());
     assert_eq!(loaded.stashes[0].name, "On main: later");
-    assert_eq!(loaded.commits.len(), 1);
+    assert_eq!(loaded.commits.len(), 2);
     let stash = repo::commit_details(&sandbox.root, &loaded.stashes[0].hash).unwrap();
     assert_eq!(stash.files[0].path, "a.txt");
 }
@@ -208,7 +217,7 @@ fn push_fetch_and_pull_against_a_local_remote() {
 
     repo::fetch(&mine.root).unwrap();
     assert_eq!(mine.load().branches[0].track, "behind 1");
-    repo::pull(&mine.root).unwrap();
+    repo::pull(&mine.root, PullMode::Configured).unwrap();
     assert!(mine.root.join("b.txt").exists());
 
     repo::track_branch(&mine.root, "origin/topic").unwrap();
@@ -235,12 +244,16 @@ fn pull_request_needs_a_pushed_branch_that_is_not_the_default() {
     let root = &sandbox.root;
     sandbox.commit("a.txt", "a\n");
     git(root, &["remote", "add", "origin", local]);
-    assert!(pull_request::url(root).unwrap_err().contains("Push"));
+    assert!(
+        web::new_pull_request_url(root)
+            .unwrap_err()
+            .contains("Push")
+    );
 
     repo::push(root).unwrap();
     git(root, &["remote", "set-head", "origin", "main"]);
     assert!(
-        pull_request::url(root)
+        web::new_pull_request_url(root)
             .unwrap_err()
             .contains("default branch")
     );
@@ -251,7 +264,7 @@ fn pull_request_needs_a_pushed_branch_that_is_not_the_default() {
         &["push", "-q", "-u", "origin", "local-name:team/pushed-name"],
     );
     assert!(
-        pull_request::url(root)
+        web::new_pull_request_url(root)
             .unwrap_err()
             .contains("not a GitHub")
     );
@@ -266,7 +279,7 @@ fn pull_request_needs_a_pushed_branch_that_is_not_the_default() {
         ],
     );
     assert_eq!(
-        pull_request::url(root).unwrap(),
+        web::new_pull_request_url(root).unwrap(),
         "https://bitbucket.org/team/app/pull-requests/new?source=team/pushed-name"
     );
 }

@@ -69,6 +69,15 @@ fn failure(output: &Output) -> String {
     }
 }
 
+/// For file content, which may not be valid UTF-8.
+pub fn run_bytes(repo: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    let output = execute(repo, args, &[])?;
+    if !output.status.success() {
+        return Err(failure(&output));
+    }
+    Ok(output.stdout)
+}
+
 pub fn run_with_input(repo: &Path, args: &[&str], input: &[u8]) -> Result<String, String> {
     let output = execute(repo, args, input)?;
     if !output.status.success() {

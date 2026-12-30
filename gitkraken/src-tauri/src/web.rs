@@ -33,17 +33,30 @@ fn encode(text: &str) -> String {
         .collect()
 }
 
-fn page(host: &str, project: &str, branch: &str) -> Option<String> {
-    let (project, branch) = (encode(project), encode(branch));
-    match host.to_ascii_lowercase().as_str() {
-        "github.com" | "ssh.github.com" => Some(format!(
-            "https://github.com/{project}/compare/{branch}?expand=1"
-        )),
-        "bitbucket.org" | "altssh.bitbucket.org" => Some(format!(
-            "https://bitbucket.org/{project}/pull-requests/new?source={branch}"
-        )),
-        _ => None,
-    }
+enum Page<'a> {
+    NewPullRequest(&'a str),
+    Branch(&'a str),
+    Commit(&'a str),
+}
+
+fn page_url(host: &str, project: &str, page: &Page) -> Option<String> {
+    let project = encode(project);
+    let (is_github, site) = match host.to_ascii_lowercase().as_str() {
+        "github.com" | "ssh.github.com" => (true, "https://github.com"),
+        "bitbucket.org" | "altssh.bitbucket.org" => (false, "https://bitbucket.org"),
+        _ => return None,
+    };
+    let path = match (page, is_github) {
+        (Page::NewPullRequest(branch), true) => format!("compare/{}?expand=1", encode(branch)),
+        (Page::NewPullRequest(branch), false) => {
+            format!("pull-requests/new?source={}", encode(branch))
+        }
+        (Page::Branch(branch), true) => format!("tree/{}", encode(branch)),
+        (Page::Branch(branch), false) => format!("branch/{}", encode(branch)),
+        (Page::Commit(hash), true) => format!("commit/{}", encode(hash)),
+        (Page::Commit(hash), false) => format!("commits/{}", encode(hash)),
+    };
+    Some(format!("{site}/{project}/{path}"))
 }
 
 // People with several accounts use names from their SSH config, such as `github.com-work`.
@@ -62,7 +75,7 @@ fn resolve_ssh_alias(host: &str) -> Option<String> {
 }
 
 /// Builds the address of the page that creates a pull request for the current branch.
-pub fn url(repo: &Path) -> Result<String, String> {
+pub fn new_pull_request_url(repo: &Path) -> Result<String, String> {
     let branch = repo::position(repo)
         .branch
         .ok_or("Switch to a branch first.")?;
@@ -88,13 +101,28 @@ pub fn url(repo: &Path) -> Result<String, String> {
         ));
     }
 
+    remote_page(repo, remote, &Page::NewPullRequest(pushed))
+}
+
+fn remote_page(repo: &Path, remote: &str, page: &Page) -> Result<String, String> {
+    git::reject_option(remote)?;
     let address = git::run(repo, &["remote", "get-url", remote])?;
     let unsupported =
         || format!("The remote {remote} is not a GitHub or Bitbucket Cloud repository.");
     let Remote { host, project } = parse_remote(address.trim_end()).ok_or_else(unsupported)?;
-    page(host, project, pushed)
-        .or_else(|| page(&resolve_ssh_alias(host)?, project, pushed))
+    page_url(host, project, page)
+        .or_else(|| page_url(&resolve_ssh_alias(host)?, project, page))
         .ok_or_else(unsupported)
+}
+
+/// `name` is a remote branch such as `origin/main`.
+pub fn branch_url(repo: &Path, name: &str) -> Result<String, String> {
+    let (remote, branch) = repo::split_remote_branch(repo, name)?;
+    remote_page(repo, &remote, &Page::Branch(&branch))
+}
+
+pub fn commit_url(repo: &Path, remote: &str, hash: &str) -> Result<String, String> {
+    remote_page(repo, remote, &Page::Commit(hash))
 }
 
 #[cfg(test)]
@@ -125,15 +153,24 @@ mod tests {
     }
 
     #[test]
-    fn builds_pages_with_encoded_branch_names() {
+    fn builds_pages_with_encoded_names() {
+        let url = |host, page| page_url(host, "team/app", &page);
         assert_eq!(
-            page("GitHub.com", "team/app", "fix/a#1&b").unwrap(),
+            url("GitHub.com", Page::NewPullRequest("fix/a#1&b")).unwrap(),
             "https://github.com/team/app/compare/fix/a%231%26b?expand=1"
         );
         assert_eq!(
-            page("altssh.bitbucket.org", "team/app", "fix/é+1").unwrap(),
+            url("altssh.bitbucket.org", Page::NewPullRequest("fix/é+1")).unwrap(),
             "https://bitbucket.org/team/app/pull-requests/new?source=fix/%C3%A9%2B1"
         );
-        assert_eq!(page("github.com.evil.example", "team/app", "x"), None);
+        assert_eq!(
+            url("bitbucket.org", Page::Branch("a b")).unwrap(),
+            "https://bitbucket.org/team/app/branch/a%20b"
+        );
+        assert_eq!(
+            url("github.com", Page::Commit("abc")).unwrap(),
+            "https://github.com/team/app/commit/abc"
+        );
+        assert_eq!(url("github.com.evil.example", Page::Branch("x")), None);
     }
 }

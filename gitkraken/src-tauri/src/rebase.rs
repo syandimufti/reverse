@@ -20,6 +20,15 @@ pub struct RebasePlan {
     pub published: bool,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum RebaseRange {
+    /// The commits from `hash` up to HEAD.
+    From { hash: String },
+    /// The commits that `name` does not have.
+    Onto { name: String },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Action {
@@ -44,14 +53,27 @@ fn parent_of(repo: &Path, hash: &str) -> Option<String> {
         .map(|_| parent)
 }
 
-/// Lists the commits from `hash` up to HEAD.
-pub fn plan(repo: &Path, hash: &str) -> Result<RebasePlan, String> {
-    git::reject_option(hash)?;
-    if git::run(repo, &["merge-base", "--is-ancestor", hash, "HEAD"]).is_err() {
-        return Err("This commit is not part of the current branch.".to_string());
+impl RebaseRange {
+    fn base(&self, repo: &Path) -> Result<Option<String>, String> {
+        match self {
+            RebaseRange::From { hash } => {
+                git::reject_option(hash)?;
+                if git::run(repo, &["merge-base", "--is-ancestor", hash, "HEAD"]).is_err() {
+                    return Err("This commit is not part of the current branch.".to_string());
+                }
+                Ok(parent_of(repo, hash))
+            }
+            RebaseRange::Onto { name } => {
+                git::reject_option(name)?;
+                Ok(Some(name.clone()))
+            }
+        }
     }
-    let range = match parent_of(repo, hash) {
-        Some(parent) => format!("{parent}..HEAD"),
+}
+
+pub fn plan(repo: &Path, range: &RebaseRange) -> Result<RebasePlan, String> {
+    let range = match range.base(repo)? {
+        Some(base) => format!("{base}..HEAD"),
         None => "HEAD".to_string(),
     };
     let log = git::run(
@@ -84,13 +106,16 @@ pub fn plan(repo: &Path, hash: &str) -> Result<RebasePlan, String> {
             message: message.trim_end().to_string(),
         });
     }
+    let Some(oldest) = commits.first() else {
+        return Err("There are no commits to rebase.".to_string());
+    };
     let remote_refs = git::run(
         repo,
         &[
             "for-each-ref",
             "--count=1",
             "--contains",
-            hash,
+            &oldest.hash,
             "refs/remotes",
         ],
     )?;
@@ -127,8 +152,8 @@ impl Todo<'_> {
     }
 }
 
-pub fn start(repo: &Path, hash: &str, steps: &[RebaseStep]) -> Result<(), String> {
-    let planned = plan(repo, hash)?.commits;
+pub fn start(repo: &Path, range: &RebaseRange, steps: &[RebaseStep]) -> Result<(), String> {
+    let planned = plan(repo, range)?.commits;
     let mut expected: Vec<&str> = planned.iter().map(|c| c.hash.as_str()).collect();
     let mut given: Vec<&str> = steps.iter().map(|s| s.hash.as_str()).collect();
     expected.sort();
@@ -179,7 +204,7 @@ pub fn start(repo: &Path, hash: &str, steps: &[RebaseStep]) -> Result<(), String
     let file = folder.join("todo");
     std::fs::write(&file, todo.lines.join("\n") + "\n").map_err(|e| e.to_string())?;
     let editor = format!("sequence.editor=cp {}", quote(&file));
-    let base = parent_of(repo, hash).unwrap_or("--root".to_string());
+    let base = range.base(repo)?.unwrap_or("--root".to_string());
     git::run(repo, &["-c", &editor, "rebase", "--interactive", &base])?;
     Ok(())
 }
@@ -187,20 +212,5 @@ pub fn start(repo: &Path, hash: &str, steps: &[RebaseStep]) -> Result<(), String
 pub fn onto(repo: &Path, name: &str) -> Result<(), String> {
     git::reject_option(name)?;
     git::run(repo, &["rebase", name])?;
-    Ok(())
-}
-
-pub fn resume(repo: &Path) -> Result<(), String> {
-    git::run(repo, &["rebase", "--continue"])?;
-    Ok(())
-}
-
-pub fn skip(repo: &Path) -> Result<(), String> {
-    git::run(repo, &["rebase", "--skip"])?;
-    Ok(())
-}
-
-pub fn abort(repo: &Path) -> Result<(), String> {
-    git::run(repo, &["rebase", "--abort"])?;
     Ok(())
 }

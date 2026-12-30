@@ -1,33 +1,24 @@
 // Every command is `async` so that a slow git process never blocks the window's main thread.
 use std::path::PathBuf;
 
+use tauri_plugin_clipboard_manager::ClipboardExt;
+
+use crate::actions::{self, ResetMode};
 use crate::conflict::{self, ConflictedFile, Side};
 use crate::diff::Diff;
+use crate::files::{self, BlameLine, FileText, FileVersion};
+use crate::operation;
 use crate::patch::{self, LineRef};
-use crate::pull_request;
-use crate::rebase::{self, RebasePlan, RebaseStep};
-use crate::repo::{self, CommitDetails, DiffSource, Repo};
+use crate::rebase::{self, RebasePlan, RebaseRange, RebaseStep};
+use crate::repo::{self, CommitDetails, DiffOptions, DiffSource, LoadOptions, PullMode, Repo};
 use crate::stash;
 use crate::undo::{self, UndoStep};
-
-#[tauri::command(async)]
-pub fn load_repo(repo: PathBuf, limit: usize) -> Result<Repo, String> {
-    repo::load(&repo, limit)
-}
+use crate::web;
+use crate::worktree::{self, WorktreeSource};
 
 #[tauri::command(async)]
 pub fn commit_details(repo: PathBuf, hash: String) -> Result<CommitDetails, String> {
     repo::commit_details(&repo, &hash)
-}
-
-#[tauri::command(async)]
-pub fn file_diff(
-    repo: PathBuf,
-    source: DiffSource,
-    path: String,
-    original_path: Option<String>,
-) -> Result<Diff, String> {
-    repo::file_diff(&repo, &source, &path, original_path.as_deref())
 }
 
 #[tauri::command(async)]
@@ -66,18 +57,8 @@ pub fn merge(repo: PathBuf, name: String) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-pub fn abort_merge(repo: PathBuf) -> Result<(), String> {
-    repo::abort_merge(&repo)
-}
-
-#[tauri::command(async)]
 pub fn fetch(repo: PathBuf) -> Result<(), String> {
     repo::fetch(&repo)
-}
-
-#[tauri::command(async)]
-pub fn pull(repo: PathBuf) -> Result<(), String> {
-    repo::pull(&repo)
 }
 
 #[tauri::command(async)]
@@ -117,33 +98,8 @@ pub fn apply_lines(
 }
 
 #[tauri::command(async)]
-pub fn plan_rebase(repo: PathBuf, hash: String) -> Result<RebasePlan, String> {
-    rebase::plan(&repo, &hash)
-}
-
-#[tauri::command(async)]
-pub fn start_rebase(repo: PathBuf, hash: String, steps: Vec<RebaseStep>) -> Result<(), String> {
-    rebase::start(&repo, &hash, &steps)
-}
-
-#[tauri::command(async)]
 pub fn rebase_onto(repo: PathBuf, name: String) -> Result<(), String> {
     rebase::onto(&repo, &name)
-}
-
-#[tauri::command(async)]
-pub fn continue_rebase(repo: PathBuf) -> Result<(), String> {
-    rebase::resume(&repo)
-}
-
-#[tauri::command(async)]
-pub fn skip_rebase(repo: PathBuf) -> Result<(), String> {
-    rebase::skip(&repo)
-}
-
-#[tauri::command(async)]
-pub fn abort_rebase(repo: PathBuf) -> Result<(), String> {
-    rebase::abort(&repo)
 }
 
 #[tauri::command(async)]
@@ -182,7 +138,194 @@ pub fn find_root(path: PathBuf) -> Result<String, String> {
 }
 
 #[tauri::command(async)]
+pub fn load_repo(repo: PathBuf, options: LoadOptions) -> Result<Repo, String> {
+    repo::load(&repo, &options)
+}
+
+#[tauri::command(async)]
+pub fn file_diff(
+    repo: PathBuf,
+    source: DiffSource,
+    path: String,
+    original_path: Option<String>,
+    options: DiffOptions,
+) -> Result<Diff, String> {
+    repo::file_diff(&repo, &source, &path, original_path.as_deref(), &options)
+}
+
+#[tauri::command(async)]
+pub fn pull(repo: PathBuf, mode: PullMode) -> Result<(), String> {
+    repo::pull(&repo, mode)
+}
+
+#[tauri::command(async)]
+pub fn plan_rebase(repo: PathBuf, range: RebaseRange) -> Result<RebasePlan, String> {
+    rebase::plan(&repo, &range)
+}
+
+#[tauri::command(async)]
+pub fn start_rebase(
+    repo: PathBuf,
+    range: RebaseRange,
+    steps: Vec<RebaseStep>,
+) -> Result<(), String> {
+    rebase::start(&repo, &range, &steps)
+}
+
+#[tauri::command(async)]
+pub fn continue_operation(repo: PathBuf) -> Result<(), String> {
+    operation::resume(&repo)
+}
+
+#[tauri::command(async)]
+pub fn skip_operation(repo: PathBuf) -> Result<(), String> {
+    operation::skip(&repo)
+}
+
+#[tauri::command(async)]
+pub fn abort_operation(repo: PathBuf) -> Result<(), String> {
+    operation::abort(&repo)
+}
+
+#[tauri::command(async)]
+pub fn redo(repo: PathBuf, step: UndoStep) -> Result<(), String> {
+    undo::redo(&repo, &step)
+}
+
+#[tauri::command(async)]
+pub fn revert_hunk(
+    repo: PathBuf,
+    hash: String,
+    path: String,
+    fingerprint: String,
+    hunk: usize,
+) -> Result<(), String> {
+    patch::revert_hunk(&repo, &hash, &path, &fingerprint, hunk)
+}
+
+#[tauri::command(async)]
+pub fn checkout_commit(repo: PathBuf, hash: String) -> Result<(), String> {
+    actions::checkout_commit(&repo, &hash)
+}
+
+#[tauri::command(async)]
+pub fn cherry_pick(repo: PathBuf, hash: String) -> Result<(), String> {
+    actions::cherry_pick(&repo, &hash)
+}
+
+#[tauri::command(async)]
+pub fn revert_commit(repo: PathBuf, hash: String) -> Result<(), String> {
+    actions::revert(&repo, &hash)
+}
+
+#[tauri::command(async)]
+pub fn reset_branch(repo: PathBuf, hash: String, mode: ResetMode) -> Result<(), String> {
+    actions::reset(&repo, &hash, mode)
+}
+
+#[tauri::command(async)]
+pub fn delete_branch(repo: PathBuf, name: String) -> Result<(), String> {
+    actions::delete_branch(&repo, &name)
+}
+
+#[tauri::command(async)]
+pub fn delete_remote_branch(repo: PathBuf, name: String) -> Result<(), String> {
+    actions::delete_remote_branch(&repo, &name)
+}
+
+#[tauri::command(async)]
+pub fn create_tag(
+    repo: PathBuf,
+    name: String,
+    hash: String,
+    message: Option<String>,
+) -> Result<(), String> {
+    actions::create_tag(&repo, &name, &hash, message.as_deref())
+}
+
+#[tauri::command(async)]
+pub fn delete_tag(repo: PathBuf, name: String) -> Result<(), String> {
+    actions::delete_tag(&repo, &name)
+}
+
+#[tauri::command(async)]
+pub fn create_patch(repo: PathBuf, hash: String, destination: String) -> Result<(), String> {
+    actions::create_patch(&repo, &hash, &destination)
+}
+
+#[tauri::command(async)]
+pub fn create_worktree(repo: PathBuf, path: String, source: WorktreeSource) -> Result<(), String> {
+    worktree::create(&repo, &path, &source)
+}
+
+#[tauri::command(async)]
+pub fn remove_worktree(repo: PathBuf, path: String) -> Result<(), String> {
+    worktree::remove(&repo, &path)
+}
+
+#[tauri::command(async)]
+pub fn read_file(repo: PathBuf, source: DiffSource, path: String) -> Result<FileText, String> {
+    files::read(&repo, &source, &path)
+}
+
+#[tauri::command(async)]
+pub fn save_file(
+    repo: PathBuf,
+    path: String,
+    fingerprint: String,
+    text: String,
+) -> Result<(), String> {
+    files::save(&repo, &path, &fingerprint, &text)
+}
+
+#[tauri::command(async)]
+pub fn blame_file(
+    repo: PathBuf,
+    hash: Option<String>,
+    path: String,
+) -> Result<Vec<BlameLine>, String> {
+    files::blame(&repo, hash.as_deref(), &path)
+}
+
+#[tauri::command(async)]
+pub fn file_history(
+    repo: PathBuf,
+    hash: Option<String>,
+    path: String,
+) -> Result<Vec<FileVersion>, String> {
+    files::history(&repo, hash.as_deref(), &path)
+}
+
+#[tauri::command(async)]
+pub fn list_files(repo: PathBuf, hash: String) -> Result<Vec<String>, String> {
+    files::list(&repo, &hash)
+}
+
+#[tauri::command(async)]
+pub fn branch_link(repo: PathBuf, name: String) -> Result<String, String> {
+    web::branch_url(&repo, &name)
+}
+
+#[tauri::command(async)]
+pub fn commit_link(repo: PathBuf, remote: String, hash: String) -> Result<String, String> {
+    web::commit_url(&repo, &remote, &hash)
+}
+
+#[tauri::command(async)]
 pub fn open_pull_request(repo: PathBuf) -> Result<(), String> {
-    let url = pull_request::url(&repo)?;
+    let url = web::new_pull_request_url(&repo)?;
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn open_terminal(repo: PathBuf) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Err("Opening a terminal only works on macOS for now.".to_string());
+    }
+    tauri_plugin_opener::open_path(repo, Some("Terminal")).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn copy_text(app: tauri::AppHandle, text: String) -> Result<(), String> {
+    app.clipboard().write_text(text).map_err(|e| e.to_string())
 }

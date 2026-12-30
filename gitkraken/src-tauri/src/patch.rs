@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use crate::diff::{self, Diff, LineKind};
 use crate::git;
-use crate::repo::{self, DiffSource};
+use crate::repo::{self, DiffOptions, DiffSource};
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct LineRef {
@@ -135,7 +135,7 @@ pub fn apply_lines(
         DiffSource::Unstaged | DiffSource::Untracked => false,
         DiffSource::Commit { .. } => return Err("A commit's lines cannot be staged.".to_string()),
     };
-    let raw = repo::raw_diff(repo, source, path, None)?;
+    let raw = repo::raw_diff(repo, source, path, None, &DiffOptions::default())?;
     let diff = diff::parse(&raw);
     if diff.fingerprint != fingerprint {
         return Err("The file changed since you opened it. Select the lines again.".to_string());
@@ -171,6 +171,53 @@ pub fn apply_lines(
     git::run_with_input(
         repo,
         &["apply", "--cached", "--whitespace=nowarn", "-"],
+        patch.as_bytes(),
+    )?;
+    Ok(())
+}
+
+/// Takes one hunk of a commit back out of the file in the working folder.
+pub fn revert_hunk(
+    repo: &Path,
+    hash: &str,
+    path: &str,
+    fingerprint: &str,
+    hunk: usize,
+) -> Result<(), String> {
+    let source = DiffSource::Commit {
+        hash: hash.to_string(),
+    };
+    let raw = repo::raw_diff(repo, &source, path, None, &DiffOptions::default())?;
+    let diff = diff::parse(&raw);
+    if diff.fingerprint != fingerprint || diff.truncated || raw.contains('\u{FFFD}') {
+        return Err("This hunk can't be reverted on its own.".to_string());
+    }
+    let header: Vec<&str> = raw.lines().take_while(|l| !l.starts_with("@@ ")).collect();
+    if !header
+        .iter()
+        .any(|l| l.starts_with("--- a/") || l.starts_with("--- \"a/"))
+        || header.contains(&"+++ /dev/null")
+    {
+        return Err("Only changes to an existing file can be reverted by hunk.".to_string());
+    }
+    let lines = diff.hunks.get(hunk).map_or(0, |h| h.lines.len());
+    let selection: Vec<LineRef> = (0..lines).map(|line| LineRef { hunk, line }).collect();
+    let names: Vec<&str> = header
+        .into_iter()
+        .filter(|l| {
+            ["diff ", "--- ", "+++ "]
+                .iter()
+                .any(|start| l.starts_with(start))
+        })
+        .collect();
+    let patch = format!(
+        "{}\n{}",
+        names.join("\n"),
+        partial_hunks(&diff, &selection, true)
+    );
+    git::run_with_input(
+        repo,
+        &["apply", "--whitespace=nowarn", "-"],
         patch.as_bytes(),
     )?;
     Ok(())

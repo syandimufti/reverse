@@ -2,9 +2,10 @@ mod support;
 
 use gitgraph_lib::conflict::{self, Section, Side};
 use gitgraph_lib::diff::LineKind;
+use gitgraph_lib::operation;
 use gitgraph_lib::patch::{self, LineRef};
-use gitgraph_lib::rebase::{self, Action, RebaseStep};
-use gitgraph_lib::repo::{self, DiffSource, Operation};
+use gitgraph_lib::rebase::{self, Action, RebaseRange, RebaseStep};
+use gitgraph_lib::repo::{self, DiffOptions, DiffSource, Operation};
 use gitgraph_lib::undo::{self, UndoKind, UndoStep};
 use support::{Sandbox, git};
 
@@ -131,7 +132,8 @@ fn deleted_and_binary_conflicts_resolve_as_whole_files() {
 }
 
 fn apply(sandbox: &Sandbox, source: DiffSource, name: &str, texts: &[&str]) {
-    let diff = repo::file_diff(&sandbox.root, &source, name, None).unwrap();
+    let diff =
+        repo::file_diff(&sandbox.root, &source, name, None, &DiffOptions::default()).unwrap();
     let selection: Vec<LineRef> = diff
         .hunks
         .iter()
@@ -223,7 +225,14 @@ fn line_staging_refuses_a_stale_diff() {
     let sandbox = Sandbox::new();
     sandbox.commit("a.txt", "a\n");
     sandbox.write("a.txt", "b\n");
-    let diff = repo::file_diff(&sandbox.root, &DiffSource::Unstaged, "a.txt", None).unwrap();
+    let diff = repo::file_diff(
+        &sandbox.root,
+        &DiffSource::Unstaged,
+        "a.txt",
+        None,
+        &DiffOptions::default(),
+    )
+    .unwrap();
     sandbox.write("a.txt", "c\n");
     let lines = [LineRef { hunk: 0, line: 1 }];
     patch::apply_lines(
@@ -237,8 +246,14 @@ fn line_staging_refuses_a_stale_diff() {
     assert!(sandbox.load().status.staged.is_empty());
 }
 
+fn from(hash: &str) -> RebaseRange {
+    RebaseRange::From {
+        hash: hash.to_string(),
+    }
+}
+
 fn steps(sandbox: &Sandbox, hash: &str) -> Vec<RebaseStep> {
-    rebase::plan(&sandbox.root, hash)
+    rebase::plan(&sandbox.root, &from(hash))
         .unwrap()
         .commits
         .into_iter()
@@ -272,7 +287,7 @@ fn rebase_reorders_rewords_squashes_and_drops() {
     plan[0].message = "it's #1\n\n#12 stays".to_string();
     plan[1].action = Action::Squash;
     plan[2].action = Action::Fixup;
-    rebase::start(&sandbox.root, &second, &plan).unwrap();
+    rebase::start(&sandbox.root, &from(&second), &plan).unwrap();
     assert_eq!(subjects(&sandbox), ["add e", "it's #1", "add a"]);
     let middle = git(&sandbox.root, &["log", "-1", "--format=%B", "HEAD^"]);
     assert_eq!(middle, "it's #1\n\n#12 stays\n\nadd b");
@@ -281,7 +296,7 @@ fn rebase_reorders_rewords_squashes_and_drops() {
     let root = sandbox.load().commits[2].hash.clone();
     let mut plan = steps(&sandbox, &root);
     plan[0].action = Action::Drop;
-    rebase::start(&sandbox.root, &root, &plan).unwrap();
+    rebase::start(&sandbox.root, &from(&root), &plan).unwrap();
     assert_eq!(subjects(&sandbox), ["add e", "it's #1"]);
     assert!(!sandbox.root.join("a").exists());
 }
@@ -295,17 +310,17 @@ fn rebase_refuses_merges_and_impossible_plans() {
     let head = sandbox.load().head.unwrap();
     let mut plan = steps(&sandbox, &head);
     plan[0].action = Action::Squash;
-    rebase::start(&sandbox.root, &head, &plan).unwrap_err();
+    rebase::start(&sandbox.root, &from(&head), &plan).unwrap_err();
     plan[0].action = Action::Drop;
-    rebase::start(&sandbox.root, &head, &plan).unwrap_err();
-    rebase::start(&sandbox.root, &head, &[]).unwrap_err();
+    rebase::start(&sandbox.root, &from(&head), &plan).unwrap_err();
+    rebase::start(&sandbox.root, &from(&head), &[]).unwrap_err();
     assert_eq!(sandbox.load().head, Some(head.clone()));
 
     git(&sandbox.root, &["switch", "-q", "topic"]);
     sandbox.commit("c.txt", "c\n");
     git(&sandbox.root, &["merge", "-q", "--no-edit", "main"]);
     assert!(
-        rebase::plan(&sandbox.root, &head)
+        rebase::plan(&sandbox.root, &from(&head))
             .unwrap_err()
             .contains("merge")
     );
@@ -322,12 +337,12 @@ fn stopped_rebase_can_continue_skip_or_abort() {
             branch: "main".to_string()
         })
     );
-    rebase::abort(&sandbox.root).unwrap();
+    operation::abort(&sandbox.root).unwrap();
     assert_eq!(sandbox.load().head, head);
 
     rebase::onto(&sandbox.root, "topic").unwrap_err();
     conflict::take_side(&sandbox.root, "a.txt", Side::Incoming).unwrap();
-    rebase::resume(&sandbox.root).unwrap();
+    operation::resume(&sandbox.root).unwrap();
     assert_eq!(read(&sandbox, "a.txt"), CURRENT);
     assert_eq!(sandbox.load().commits.len(), 3);
 
@@ -336,7 +351,7 @@ fn stopped_rebase_can_continue_skip_or_abort() {
         &["reset", "-q", "--hard", head.as_ref().unwrap()],
     );
     rebase::onto(&sandbox.root, "topic").unwrap_err();
-    rebase::skip(&sandbox.root).unwrap();
+    operation::skip(&sandbox.root).unwrap();
     assert_eq!(read(&sandbox, "a.txt"), INCOMING);
     assert!(sandbox.load().operation.is_none());
 }

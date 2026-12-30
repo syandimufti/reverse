@@ -11,6 +11,8 @@ pub enum UndoKind {
     Commit,
     /// Moves the branch back after a merge, pull or rebase.
     Move,
+    SoftReset,
+    MixedReset,
     Switch,
     CreateBranch,
 }
@@ -30,8 +32,8 @@ pub struct UndoStep {
     pub after: Position,
 }
 
-fn switch_back(repo: &Path, before: &Position) -> Result<(), String> {
-    match (&before.branch, &before.head) {
+fn go_to(repo: &Path, target: &Position) -> Result<(), String> {
+    match (&target.branch, &target.head) {
         (Some(branch), _) => repo::switch_branch(repo, branch),
         (None, Some(head)) => git::run(repo, &["switch", "--detach", head]).map(drop),
         (None, None) => Err("There is no earlier position to go back to.".to_string()),
@@ -70,13 +72,52 @@ pub fn undo(repo: &Path, step: &UndoStep) -> Result<(), String> {
         (UndoKind::Move, Some(before), _) => {
             git::run(repo, &["reset", "--keep", before])?;
         }
-        (UndoKind::Switch, ..) => switch_back(repo, &step.before)?,
+        (UndoKind::SoftReset, Some(before), _) => {
+            git::run(repo, &["reset", "--soft", before])?;
+        }
+        (UndoKind::MixedReset, Some(before), _) => {
+            git::run(repo, &["reset", "--quiet", "--mixed", before])?;
+        }
+        (UndoKind::Switch, ..) => go_to(repo, &step.before)?,
         (UndoKind::CreateBranch, ..) => {
             let created = step.after.branch.as_ref().ok_or("No branch was created.")?;
-            switch_back(repo, &step.before)?;
+            go_to(repo, &step.before)?;
             git::run(repo, &["branch", "-D", "--", created])?;
         }
         _ => return Err("There is no earlier position to go back to.".to_string()),
+    }
+    Ok(())
+}
+
+/// Repeats an action that was just undone.
+pub fn redo(repo: &Path, step: &UndoStep) -> Result<(), String> {
+    let after = step
+        .after
+        .head
+        .as_ref()
+        .ok_or("There is nothing to redo.")?;
+    git::reject_option(after)?;
+    if repo::position(repo) != step.before {
+        return Err("The repository changed since the undo, so it can't be redone.".to_string());
+    }
+    match step.kind {
+        UndoKind::Commit if step.before.head.is_none() => {
+            git::run(repo, &["update-ref", "HEAD", after])?;
+        }
+        UndoKind::Commit | UndoKind::SoftReset => {
+            git::run(repo, &["reset", "--soft", after])?;
+        }
+        UndoKind::MixedReset => {
+            git::run(repo, &["reset", "--quiet", "--mixed", after])?;
+        }
+        UndoKind::Move => {
+            git::run(repo, &["reset", "--keep", after])?;
+        }
+        UndoKind::Switch => go_to(repo, &step.after)?,
+        UndoKind::CreateBranch => {
+            let created = step.after.branch.as_ref().ok_or("No branch was created.")?;
+            repo::create_branch(repo, created, Some(after))?;
+        }
     }
     Ok(())
 }
