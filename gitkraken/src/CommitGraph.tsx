@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { Commit, Edge, Repo } from "./api";
 import { Avatar } from "./Avatar";
 import { conflictSummary } from "./conflictText";
@@ -7,20 +7,26 @@ import { showMenu } from "./contextMenu";
 import { watchForDrag, type Dragged } from "./DragLayer";
 import { Icon } from "./Icon";
 import type { Label } from "./labels";
+import { ResizeHandle } from "./ResizeHandle";
 
 const ROW_HEIGHT = 28;
 const LANE_WIDTH = 22;
 const CURVE = 9;
 const AVATAR_SIZE = 18;
-const LABEL_WIDTH = 190;
 const MIN_GRAPH_WIDTH = 110;
+const MIN_COLUMN_WIDTH = 44;
+const MIN_MESSAGE_WIDTH = 120;
 const MAX_VISIBLE_LANES = 16;
 const COLORS = ["#23b5c4", "#2f7bff", "#a33be0", "#e0359a", "#e5354b", "#f07a2a", "#e3c12f", "#3fbf62"];
 
 export const COLUMNS = { author: "Author", date: "Date", hash: "SHA" };
 export type Column = keyof typeof COLUMNS;
 
-const COLUMN_WIDTHS: Record<Column, string> = { author: "130px", date: "150px", hash: "76px" };
+type Resizable = "labels" | "graph" | Column;
+/** The columns that the user resized. */
+export type Widths = Partial<Record<Resizable, number>>;
+
+const DEFAULT_WIDTHS = { labels: 190, author: 130, date: 150, hash: 76 };
 const AGES: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 365],
   ["month", 30],
@@ -48,7 +54,7 @@ function laneCount(commits: Commit[]) {
   for (const { graph } of commits) {
     highest = Math.max(highest, graph.lane, ...graph.edges.map((edge) => edge.via));
   }
-  return Math.min(highest + 1, MAX_VISIBLE_LANES);
+  return highest + 1;
 }
 
 function ageOf(timestamp: number) {
@@ -90,7 +96,9 @@ type Props = {
   selected: string | null;
   busy: boolean;
   columns: Column[];
+  widths: Widths;
   onColumns: (columns: Column[]) => void;
+  onWidths: (widths: Widths) => void;
   onSelect: (hash: string | null) => void;
   onLoadMore: () => void;
   onDrag: (dragged: Dragged) => void;
@@ -105,7 +113,9 @@ export function CommitGraph({
   selected,
   busy,
   columns,
+  widths,
   onColumns,
+  onWidths,
   onSelect,
   onLoadMore,
   onDrag,
@@ -118,10 +128,17 @@ export function CommitGraph({
   const labelsByCommit = useMemo(() => Map.groupBy(labels, (label) => label.hash), [labels]);
   const markers = useMemo(() => ageMarkers(commits), [commits]);
   const dashed = useMemo(() => stashColors(commits), [commits]);
-  const graphWidth = useMemo(
-    () => Math.max(LANE_WIDTH * (laneCount(commits) + 0.5), MIN_GRAPH_WIDTH),
-    [commits],
+  const lanes = useMemo(() => laneCount(commits), [commits]);
+  const message = useRef<HTMLSpanElement>(null);
+  // Saved when the drag ends, so that the other tabs do not render on every move.
+  const [resized, setResized] = useState<Widths | null>(null);
+  const chosen = resized ?? widths;
+  const fullGraphWidth = Math.max(LANE_WIDTH * (lanes + 0.5), MIN_GRAPH_WIDTH);
+  const graphWidth = Math.min(
+    chosen.graph ?? LANE_WIDTH * (MAX_VISIBLE_LANES + 0.5),
+    fullGraphWidth,
   );
+  const sizes = { ...DEFAULT_WIDTHS, ...chosen, graph: graphWidth };
   const virtualizer = useVirtualizer({
     count: commits.length,
     getScrollElement: () => scroller.current,
@@ -172,17 +189,46 @@ export function CommitGraph({
   const firstEdgeRow = Math.max((rows[0]?.index ?? 0) - 1, 0);
   const visible = commits.slice(firstEdgeRow, (rows.at(-1)?.index ?? -1) + 1);
   const changeCount = status.staged.length + status.unstaged.length + status.conflicted.length;
-  const widths = columns.map((column) => COLUMN_WIDTHS[column]).join(" ");
-  const grid = { gridTemplateColumns: `${LABEL_WIDTH}px ${graphWidth}px minmax(120px, 1fr) ${widths}` };
+  const extraWidths = columns.map((column) => `${sizes[column]}px`).join(" ");
+  const grid = {
+    gridTemplateColumns: `${sizes.labels}px ${graphWidth}px minmax(${MIN_MESSAGE_WIDTH}px, 1fr) ${extraWidths}`,
+  };
+
+  const widest = (column: Resizable) => {
+    const limit = sizes[column] + message.current!.offsetWidth - MIN_MESSAGE_WIDTH;
+    return column === "graph" ? Math.min(limit, fullGraphWidth) : limit;
+  };
+  const saveWidths = (next: Widths) => {
+    onWidths(next);
+    setResized(null);
+  };
+  const resizeHandle = (column: Resizable, label: string, edge: "left" | "right") => (
+    <ResizeHandle
+      label={label}
+      width={sizes[column]}
+      min={MIN_COLUMN_WIDTH}
+      max={() => widest(column)}
+      edge={edge}
+      onResize={(width) => setResized({ ...widths, [column]: width })}
+      onDone={(width) => saveWidths({ ...widths, [column]: width })}
+      onReset={() => {
+        const { [column]: _, ...others } = widths;
+        saveWidths(others);
+      }}
+    />
+  );
 
   return (
     <div className="graph">
       <div className="graph-header" style={grid}>
-        <span>Branch / tag</span>
-        <span>Graph</span>
-        <span>Commit message</span>
+        <span>Branch / tag{resizeHandle("labels", "Branch / tag", "right")}</span>
+        <span>Graph{resizeHandle("graph", "Graph", "right")}</span>
+        <span ref={message}>Commit message</span>
         {columns.map((column) => (
-          <span key={column}>{COLUMNS[column]}</span>
+          <span key={column}>
+            {resizeHandle(column, COLUMNS[column], "left")}
+            {COLUMNS[column]}
+          </span>
         ))}
         <button className="plain" aria-label="Choose columns" title="Choose columns" onClick={chooseColumns}>
           <Icon name="gear" />
@@ -306,7 +352,7 @@ export function CommitGraph({
             className="graph-lines"
             width={graphWidth}
             height={visible.length * ROW_HEIGHT}
-            style={{ left: LABEL_WIDTH, transform: `translateY(${firstEdgeRow * ROW_HEIGHT}px)` }}
+            style={{ left: sizes.labels, transform: `translateY(${firstEdgeRow * ROW_HEIGHT}px)` }}
             aria-hidden="true"
           >
             {visible.map(({ hash, graph }, index) =>

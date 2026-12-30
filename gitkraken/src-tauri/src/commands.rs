@@ -1,10 +1,12 @@
 // Every command is `async` so that a slow git process never blocks the window's main thread.
 use std::path::PathBuf;
 
+use tauri::ipc::Channel;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use crate::actions::{self, ResetMode};
 use crate::conflict::{self, ConflictedFile, Side};
+use crate::create;
 use crate::diff::Diff;
 use crate::discover;
 use crate::files::{self, BlameLine, FileText, FileVersion};
@@ -136,6 +138,24 @@ pub fn delete_stash(repo: PathBuf, hash: String) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn find_repos(folder: PathBuf) -> Result<Vec<String>, String> {
     discover::find_repos(&folder)
+}
+
+#[tauri::command(async)]
+pub fn clone_repo(
+    url: String,
+    parent: PathBuf,
+    name: String,
+    on_progress: Channel<String>,
+) -> Result<PathBuf, String> {
+    create::clone(&url, &parent, &name, |line| {
+        // The clone goes on when the window that shows its progress is gone.
+        let _ = on_progress.send(line.to_string());
+    })
+}
+
+#[tauri::command(async)]
+pub fn create_repo(parent: PathBuf, name: String) -> Result<PathBuf, String> {
+    create::init(&parent, &name)
 }
 
 #[tauri::command(async)]

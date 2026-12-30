@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 export type Edge = { from: number; via: number; to: number; color: number };
 
@@ -131,6 +131,14 @@ export type WorktreeSource =
   | { kind: "commit"; hash: string };
 
 export const findRepos = (folder: string) => invoke<string[]>("find_repos", { folder });
+export const cloneRepo = (
+  url: string,
+  parent: string,
+  name: string,
+  onProgress: (line: string) => void,
+) => invoke<string>("clone_repo", { url, parent, name, onProgress: new Channel(onProgress) });
+export const createRepo = (parent: string, name: string) =>
+  invoke<string>("create_repo", { parent, name });
 export const findRoot = (path: string) => invoke<string>("find_root", { path });
 export const loadRepo = (repo: string, options: LoadOptions) =>
   invoke<Repo>("load_repo", { repo, options });

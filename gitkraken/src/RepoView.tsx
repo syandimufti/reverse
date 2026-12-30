@@ -12,7 +12,7 @@ import type {
   Worktree,
 } from "./api";
 import { CommitDetailsPanel } from "./CommitDetailsPanel";
-import { CommitGraph, type Column } from "./CommitGraph";
+import { CommitGraph, type Column, type Widths } from "./CommitGraph";
 import { checkOut, commitMenu } from "./commitMenu";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
 import { ConflictEditor } from "./ConflictEditor";
@@ -62,8 +62,10 @@ type Props = {
   active: boolean;
   recent: string[];
   columns: Column[];
+  widths: Widths;
   sidebarOpen: boolean;
   onColumns: (columns: Column[]) => void;
+  onWidths: (widths: Widths) => void;
   onSidebar: (open: boolean) => void;
   onChoose: () => void;
   onOpen: (path: string) => void;
@@ -75,8 +77,10 @@ export function RepoView({
   active,
   recent,
   columns,
+  widths,
   sidebarOpen,
   onColumns,
+  onWidths,
   onSidebar,
   onChoose,
   onOpen,
@@ -472,7 +476,9 @@ export function RepoView({
               selected={selected}
               busy={busy !== null}
               columns={columns}
+              widths={widths}
               onColumns={onColumns}
+              onWidths={onWidths}
               onSelect={select}
               onLoadMore={() => changeOptions({ limit: options.limit + PAGE_SIZE })}
               onDrag={(item) => !busy && setDragged(item)}

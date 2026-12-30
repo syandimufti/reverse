@@ -1,6 +1,7 @@
 pub mod actions;
 mod commands;
 pub mod conflict;
+pub mod create;
 pub mod diff;
 pub mod discover;
 pub mod files;
@@ -43,6 +44,8 @@ pub fn run() {
             commands::pop_stash,
             commands::delete_stash,
             commands::find_repos,
+            commands::clone_repo,
+            commands::create_repo,
             commands::fast_forward,
             commands::find_root,
             commands::load_repo,

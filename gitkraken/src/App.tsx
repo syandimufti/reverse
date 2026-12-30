@@ -2,7 +2,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import * as api from "./api";
-import type { Column } from "./CommitGraph";
+import type { Column, Widths } from "./CommitGraph";
 import { RepoView } from "./RepoView";
 import { TabBar } from "./TabBar";
 import { useStored } from "./useStored";
@@ -49,6 +49,7 @@ export function App() {
   // Restored tabs load only when they are first shown.
   const [visited, setVisited] = useState<ReadonlySet<string | null>>(() => new Set([tabs.active]));
   const [columns, setColumns] = useStored<Column[]>("columns", []);
+  const [widths, setWidths] = useStored<Widths>("columnWidths", {});
   const [sidebarOpen, setSidebarOpen] = useStored("sidebarOpen", true);
   const [folder, setFolder] = useStored<string | null>("defaultFolder", null);
   const [zoom, setZoom] = useStored("zoom", 100);
@@ -152,8 +153,10 @@ export function App() {
               active={path === tabs.active}
               recent={readRecent()}
               columns={columns}
+              widths={widths}
               sidebarOpen={sidebarOpen}
               onColumns={setColumns}
+              onWidths={setWidths}
               onSidebar={setSidebarOpen}
               onChoose={chooseFolder}
               onOpen={openPath}

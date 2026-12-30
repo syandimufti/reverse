@@ -114,7 +114,12 @@ button[aria-pressed="true"] { border-color: #3f6fc4; background: #24375c; }
 .working-row[aria-pressed="true"] { background: var(--raised); }
 .graph-header, .commit-row { display: grid; align-items: center; padding-right: 34px; }
 .graph-header { position: relative; padding-block: 4px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--line); text-transform: uppercase; }
-.graph-header span { overflow: hidden; white-space: nowrap; padding-inline: 10px; }
+.graph-header span { position: relative; overflow: hidden; white-space: nowrap; padding-inline: 10px; }
+.resize-handle { position: absolute; top: 0; bottom: 0; width: 9px; cursor: col-resize; touch-action: none; }
+.resize-handle::before { content: ""; position: absolute; top: 2px; bottom: 2px; width: 1px; background: var(--line); }
+.resize-handle.left, .resize-handle.left::before { left: 0; }
+.resize-handle.right, .resize-handle.right::before { right: 0; }
+.resize-handle:hover::before, .resize-handle:active::before { width: 3px; background: var(--accent); }
 .graph-header button { position: absolute; right: 6px; }
 .graph-scroll { flex: 1; overflow-y: auto; }
 .graph-rows { position: relative; }
@@ -214,7 +219,7 @@ button[aria-pressed="true"] { border-color: #3f6fc4; background: #24375c; }
 
 .welcome { margin: 0 auto; width: min(760px, 90vw); display: flex; flex-direction: column; gap: 14px; padding-top: 36px; }
 .welcome header { display: flex; align-items: center; gap: 10px; }
-.welcome header button { margin-left: auto; }
+.welcome header h1 { margin-right: auto; }
 .welcome h1 { font-size: 22px; font-weight: 500; }
 .welcome h2 { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); margin: 14px 0 6px; }
 .welcome h2 span { color: #7ea6ff; }
@@ -230,6 +235,13 @@ dialog { background: var(--surface); color: inherit; border: 1px solid var(--lin
 dialog::backdrop { background: rgb(8 12 18 / 0.6); }
 dialog form { display: grid; gap: 12px; }
 dialog h2 { font-size: 15px; }
+.new-repo { width: 520px; }
+.new-repo h2 { margin: 0; font-size: 15px; color: inherit; }
+.new-repo label { display: grid; gap: 4px; }
+.location { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.location span, .progress { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.progress { color: var(--accent); font-variant-numeric: tabular-nums; }
+.failure { margin: 0; max-height: 140px; overflow: auto; font: 12px/1.5 var(--mono); color: var(--rose); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 .commit-actions { display: flex; flex-wrap: wrap; gap: 6px; }

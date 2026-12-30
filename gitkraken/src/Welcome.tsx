@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as api from "./api";
 import { Icon } from "./Icon";
 import logo from "./logo.png";
+import { NewRepoDialog, type NewRepoKind } from "./NewRepoDialog";
 
 const HOME = /^\/(Users|home)\/[^/]+/;
 
@@ -20,6 +21,7 @@ export function Welcome({ recent, folder, busy, onChoose, onChooseFolder, onOpen
   const [repos, setRepos] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [adding, setAdding] = useState<NewRepoKind | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -75,6 +77,12 @@ export function Welcome({ recent, folder, busy, onChoose, onChooseFolder, onOpen
       <header>
         <img src={logo} alt="" width="44" height="44" />
         <h1>Cosmo</h1>
+        <button disabled={busy} onClick={() => setAdding("clone")}>
+          Clone…
+        </button>
+        <button disabled={busy} onClick={() => setAdding("create")}>
+          Create…
+        </button>
         <button className="primary" disabled={busy} onClick={onChoose}>
           Open…
         </button>
@@ -122,6 +130,17 @@ export function Welcome({ recent, folder, busy, onChoose, onChooseFolder, onOpen
         )}
         {foundRepos && list(foundRepos)}
       </div>
+      {adding && (
+        <NewRepoDialog
+          kind={adding}
+          folder={folder}
+          onCreated={(path) => {
+            setAdding(null);
+            onOpen(path);
+          }}
+          onClose={() => setAdding(null)}
+        />
+      )}
     </div>
   );
 }
